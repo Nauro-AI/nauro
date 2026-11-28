@@ -8,6 +8,7 @@
   <a href="https://pypi.org/project/nauro/"><img alt="PyPI" src="https://img.shields.io/pypi/v/nauro.svg"></a>
   <a href="https://github.com/Nauro-AI/nauro/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nauro-AI/nauro/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
+  <a href="https://glama.ai/mcp/servers/Nauro-AI/nauro"><img alt="Nauro MCP server on Glama" src="https://glama.ai/mcp/servers/Nauro-AI/nauro/badges/score.svg"></a>
 </p>
 
 Keep your project's direction in human hands as agents do more of the work.
