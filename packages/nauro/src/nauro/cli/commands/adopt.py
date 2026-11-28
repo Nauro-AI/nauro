@@ -556,7 +556,7 @@ def adopt(
         )
         raise typer.Exit(code=1)
 
-    project_name = name if name is not None else repo_root.name
+    project_name = (name if name is not None else repo_root.name).strip()
 
     # ── same-name collision pre-check ──────────────────────────────────────
     collision = _check_collision(project_name, repo_root)

@@ -293,6 +293,8 @@ def init(
                 err=True,
             )
             raise typer.Exit(code=1)
+    # The registry stores the stripped name; stripping here keeps config.json in agreement.
+    name = name.strip()
 
     repo_paths = add_repo_paths if add_repo_paths else [Path.cwd()]
 
