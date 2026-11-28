@@ -266,6 +266,22 @@ class TestSyncPreservesState:
         snapshots = list_snapshots(project_store)
         assert snapshots[0]["trigger"] == "release-prep"
 
+    def test_whitespace_only_message_uses_manual_trigger(self, project_store):
+        from nauro.store.snapshot import list_snapshots
+
+        result = runner.invoke(app, ["sync", "-m", "   "])
+
+        assert result.exit_code == 0, result.output
+        assert list_snapshots(project_store)[0]["trigger"] == "manual sync"
+
+    def test_nonblank_message_is_not_stripped(self, project_store):
+        from nauro.store.snapshot import list_snapshots
+
+        result = runner.invoke(app, ["sync", "-m", " fix import "])
+
+        assert result.exit_code == 0, result.output
+        assert list_snapshots(project_store)[0]["trigger"] == " fix import "
+
     def test_legitimate_state_rotation_still_works(self, project_store):
         """Sanity check: update_state() calls between syncs still archive prior
         state into state_history.md — sync just stops doing this itself."""

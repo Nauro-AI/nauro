@@ -54,7 +54,7 @@ def sync(
     if refresh_command(project_key, push_only=push_only):
         return
     with legacy_write_guard(store_path, "sync"):
-        trigger = message or "manual sync"
+        trigger = message if message.strip() else "manual sync"
 
         with operation_session() as session:
             from nauro.sync.pull import PullReport
