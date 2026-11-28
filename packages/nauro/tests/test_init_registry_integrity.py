@@ -108,6 +108,25 @@ def test_add_repo_refuses_repo_claimed_by_another_project(tmp_path, monkeypatch)
     assert registry.get_project_v2(project_b_id) == project_b
 
 
+# ── unreadable registry ────────────────────────────────────────────────────────
+
+
+def test_init_over_unreadable_registry_keeps_a_copy(tmp_path, monkeypatch):
+    """`init` over an unreadable registry.json succeeds and leaves the old bytes beside it."""
+    rf = registry.registry_file()
+    rf.write_text("{ not json")
+    original = rf.read_bytes()
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["init", "foo"])
+
+    assert result.exit_code == 0, result.output
+    sidecars = list(rf.parent.glob(f"{rf.name}.corrupt-*"))
+    assert len(sidecars) == 1
+    assert sidecars[0].read_bytes() == original
+    assert len(find_projects_by_name_v2("foo")) == 1
+
+
 # ── project-name validation ────────────────────────────────────────────────────
 
 # Names the locked validation rules reject: empty / whitespace-only,
