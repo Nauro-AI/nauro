@@ -32,6 +32,15 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
 
 
+def _is_valid_utf8(path: Path) -> bool:
+    """Return True when the source's bytes decode as UTF-8 without replacement."""
+    try:
+        path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def _decision_exists(store: FilesystemStore, title: str, rationale: str) -> bool:
     """Return True when the hash index points to an existing decision file."""
     target_hash = compute_hash(title, rationale)
@@ -281,10 +290,11 @@ def _import_adrs(
     strict_alternatives: bool = False,
 ) -> dict[str, Any]:
     """Import ADR files (``NNN-title.md``/``NNNN-title.md``, ascending by number) into
-    the store; ``strict_alternatives`` selects the strict extractor over the legacy
-    path. Returns a counts dict: ``imported``, ``skipped``, ``_skipped_reasons``."""
+    the store; ``strict_alternatives`` selects the strict extractor over the legacy path.
+    Returns ``imported``, ``skipped``, ``_skipped_reasons`` and ``_encoding_notices``."""
     counts: dict[str, Any] = {"imported": 0, "skipped": 0}
     skipped_reasons: list[str] = []
+    encoding_notices: list[str] = []
 
     # Find ADR files matching NNN- or NNNN- patterns
     adr_pattern = re.compile(r"^(\d{3,4})-.+\.md$")
@@ -300,11 +310,15 @@ def _import_adrs(
     adr_files.sort(key=lambda x: x[0])
 
     for _num, adr_path in adr_files:
+        valid_utf8 = _is_valid_utf8(adr_path)
         content = _read(adr_path)
         title = _extract_adr_title(_strip_adr_front_matter(content))
         if not title:
             counts["skipped"] += 1
-            skipped_reasons.append(f"{adr_path.name}: no title heading found")
+            if valid_utf8:
+                skipped_reasons.append(f"{adr_path.name}: no title heading found")
+            else:
+                skipped_reasons.append(f"{adr_path.name}: not valid UTF-8, no title heading found")
             continue
 
         status = (_extract_section(content, "Status") or "").strip().lower()
@@ -333,11 +347,17 @@ def _import_adrs(
             confidence=confidence,
         ):
             counts["imported"] += 1
+            if not valid_utf8:
+                encoding_notices.append(
+                    f"{adr_path.name}: not valid UTF-8, some characters were replaced"
+                )
         else:
             counts["skipped"] += 1
             skipped_reasons.append(f"{adr_path.name}: already in store")
 
     counts["_skipped_reasons"] = skipped_reasons
+    if encoding_notices:
+        counts["_encoding_notices"] = encoding_notices
     return counts
 
 
@@ -648,6 +668,8 @@ def import_cmd(
             typer.echo(f"  {adr_counts['skipped']} ADR(s) skipped")
             for reason in adr_counts.get("_skipped_reasons", []):
                 typer.echo(f"    - {reason}")
+            for notice in adr_counts.get("_encoding_notices", []):
+                typer.echo(f"    - {notice}")
             if adr_counts["imported"] == 0 and adr_counts["skipped"] == 0:
                 typer.echo(
                     "  Warning: no ADRs imported. Files must be named '<NNN>-title.md' "

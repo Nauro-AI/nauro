@@ -1009,6 +1009,59 @@ def test_import_adr_non_utf8_does_not_crash(scaffolded_store: Path, tmp_path: Pa
     assert counts["imported"] == 1  # no UnicodeDecodeError; the ADR imports
 
 
+def _adr_cli_dir(tmp_path: Path, monkeypatch) -> Path:
+    """Register a scaffolded project and return its empty ADR directory."""
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    return adr_dir
+
+
+def test_import_adr_cli_reports_replaced_cp1252_bytes(tmp_path: Path, monkeypatch):
+    """A cp1252 ADR still imports, and the CLI names the file whose bytes were replaced."""
+    adr_dir = _adr_cli_dir(tmp_path, monkeypatch)
+    content = "# 1. Use café\n\n## Context\n\nThe café service is slow.\n\n## Decision\n\nUse it.\n"
+    (adr_dir / "0001-cafe.md").write_bytes(content.encode("cp1252"))
+
+    result = runner.invoke(app, ["import", "--adr", str(adr_dir)])
+
+    assert result.exit_code == 0
+    assert "1 ADR(s) imported" in result.output
+    assert "0001-cafe.md: not valid UTF-8, some characters were replaced" in result.output
+
+
+def test_import_adr_cli_utf16_skip_reason_names_invalid_encoding(tmp_path: Path, monkeypatch):
+    """A UTF-16 ADR skipped for having no title reports the encoding as the reason."""
+    adr_dir = _adr_cli_dir(tmp_path, monkeypatch)
+    content = "# 2. Use UTF-16\n\n## Context\n\nEncoded differently.\n\n## Decision\n\nUse it.\n"
+    (adr_dir / "0002-utf16.md").write_bytes(content.encode("utf-16"))
+
+    result = runner.invoke(app, ["import", "--adr", str(adr_dir)])
+
+    assert result.exit_code == 0
+    assert "1 ADR(s) skipped" in result.output
+    assert "0002-utf16.md: not valid UTF-8, no title heading found" in result.output
+    assert "    - 0002-utf16.md: no title heading found\n" not in result.output
+
+
+@pytest.mark.parametrize("bom", [b"", b"\xef\xbb\xbf"])
+def test_import_adr_cli_valid_utf8_has_no_encoding_line(tmp_path: Path, monkeypatch, bom: bytes):
+    """Valid UTF-8 (with or without a BOM) produces no replaced-bytes notice."""
+    adr_dir = _adr_cli_dir(tmp_path, monkeypatch)
+    (adr_dir / "0001-plain.md").write_bytes(
+        bom + b"# 1. Use PostgreSQL\n\n## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n"
+    )
+
+    result = runner.invoke(app, ["import", "--adr", str(adr_dir)])
+
+    assert result.exit_code == 0
+    assert "1 ADR(s) imported" in result.output
+    assert "not valid UTF-8" not in result.output
+    assert "characters were replaced" not in result.output
+
+
 def test_import_memory_bank_unparsed_decisionlog_warns(tmp_path: Path, monkeypatch):
     """A non-empty decisionLog in Cline's native (non '## Decision:') format
     imports zero decisions but must say so, not report a silent success."""
