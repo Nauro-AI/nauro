@@ -321,6 +321,7 @@ def _isolate_home(tmp_path, monkeypatch):
     user-global writers create their own parents.
     """
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
 
 
 @pytest.fixture
