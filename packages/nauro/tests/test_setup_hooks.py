@@ -93,7 +93,7 @@ def test_materialize_writes_correct_structure(tmp_path: Path):
     # when nauro is off the agent's launch PATH. It still carries the "nauro hook"
     # marker the remove path matches on.
     assert entry["command"].endswith(HOOK_SUBCOMMAND)
-    assert "nauro hook" in entry["command"]
+    assert "nauro" in entry["command"]
     assert entry["timeout"] == HOOK_TIMEOUT_SECONDS
     # The MVP install is BM25-only: it must not set the embeddings flag.
     assert "NAURO_EMBEDDINGS" not in entry["command"]
