@@ -750,6 +750,16 @@ class TestContentSizeLimits:
         assert result["error"]["kind"] == "rejected"
         assert f"{MAX_DELTA_LENGTH}" in result["error"]["reason"]
 
+    def test_update_state_blank(self, store: Path):
+        from nauro.mcp.tools import tool_update_state
+
+        result = tool_update_state(store, "   ")
+        assert result["status"] == "rejected"
+        assert result["error"]["kind"] == "rejected"
+        assert result["error"]["reason"] == (
+            "Delta is blank. Pass the new current state as text. The current state was not changed."
+        )
+
     def test_check_decision_approach_over_limit(self, store: Path):
         from nauro_core.constants import MAX_APPROACH_LENGTH
 

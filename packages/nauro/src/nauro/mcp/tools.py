@@ -274,6 +274,15 @@ def _reject_if_too_long(value: str, label: str, max_length: int) -> dict | None:
     return _rejected(msg) if msg else None
 
 
+def _reject_if_blank(value: str, label: str) -> dict | None:
+    """Return a rejection dict if *value* is empty or whitespace-only, else None."""
+    if value.strip():
+        return None
+    return _rejected(
+        f"{label} is blank. Pass the new current state as text. The current state was not changed."
+    )
+
+
 def _reject_if_envelope_token(value: str, field_name: str) -> dict | None:
     """Return a rejection dict when ``value`` carries an MCP envelope fragment.
 
@@ -907,9 +916,9 @@ def tool_update_state(
     origin: OriginDescriptor | None = None,
 ) -> dict:
     """Update current project state. Returns a warning on keyword overlap."""
-    # Length validation stays adapter-side — the kernel writes whatever the
-    # adapter passes through.
-    err = _reject_if_too_long(delta, "Delta", MAX_DELTA_LENGTH)
+    # Blank and length validation stay adapter-side — the kernel writes
+    # whatever the adapter passes through.
+    err = _reject_if_blank(delta, "Delta") or _reject_if_too_long(delta, "Delta", MAX_DELTA_LENGTH)
     if err:
         return err
 
