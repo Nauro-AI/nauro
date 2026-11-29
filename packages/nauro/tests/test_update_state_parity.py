@@ -158,6 +158,28 @@ def test_length_rejection_matches_across_tool_and_cli(seeded_repo):
     assert cli_envelope == tool_envelope
 
 
+def test_blank_rejection_matches_across_tool_and_cli(seeded_repo):
+    pid, store_path = seeded_repo
+    blank = "   "
+    reason = (
+        "Delta is blank. Pass the new current state as text. The current state was not changed."
+    )
+
+    tool_envelope = tool_update_state(store_path, blank)
+    assert tool_envelope["store"] == "local"
+    assert tool_envelope["status"] == "rejected"
+    assert tool_envelope["error"]["kind"] == "rejected"
+    assert tool_envelope["error"]["reason"] == reason
+
+    exit_code, cli_envelope, output = _cli_envelope([blank])
+    # A blank rejection is ``status: "rejected"``, which exits 0 with the
+    # reason in the printed envelope, the same as a length rejection.
+    assert exit_code == 0, output
+    assert cli_envelope == tool_envelope
+
+    assert stdio_update_state(delta=blank, project_id=pid) == reason
+
+
 def _raise_oserror(*_args: object, **_kwargs: object) -> int:
     raise OSError("disk full")
 
