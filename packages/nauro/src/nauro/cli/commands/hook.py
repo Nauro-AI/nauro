@@ -27,7 +27,9 @@ from nauro.constants import DECISIONS_DIR
 from nauro.store.home import nauro_home
 from nauro.sync.generation_guidance import generation_notice, read_generation_guidance
 
-hook_app = typer.Typer(help="Client-side advisory hooks for AI coding agents.")
+hook_app = typer.Typer(
+    help="Client-side advisory hooks for AI coding agents.", no_args_is_help=True
+)
 
 # ── Tuning constants (initial values; final tuning deferred to the harness) ──
 

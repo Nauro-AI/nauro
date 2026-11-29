@@ -36,3 +36,30 @@ def test_help_is_plain_text(argv: list[str]) -> None:
     assert result.output.startswith("Usage:")
     present = [ch for ch in _BOX_DRAWING_CHARS if ch in result.output]
     assert not present, f"Rich box-drawing characters in help output: {present}"
+
+
+@pytest.mark.parametrize(
+    ("group", "commands"),
+    [
+        ("setup", {"all", "claude-code", "codex", "cursor"}),
+        ("auth", {"login", "logout", "refresh", "status"}),
+        ("config", {"get", "list", "unset"}),
+        ("validate", {"status"}),
+        ("questions", {"migrate"}),
+        ("hook", {"codex-bootstrap", "user-prompt-submit"}),
+    ],
+)
+def test_bare_command_group_shows_plain_help(group: str, commands: set[str]) -> None:
+    result = runner.invoke(app, [group])
+
+    assert result.exit_code == 2, result.output
+    assert result.output.startswith("Usage:")
+    assert "Error: Missing command." not in result.output
+    assert not any(char in result.output for char in _BOX_DRAWING_CHARS)
+    _, heading, command_list = result.output.partition("\nCommands:\n")
+    assert heading, result.output
+    assert commands <= {line.split()[0] for line in command_list.splitlines() if line.strip()}
+
+    explicit_help = runner.invoke(app, [group, "--help"])
+    assert explicit_help.exit_code == 0, explicit_help.output
+    assert explicit_help.output == result.output

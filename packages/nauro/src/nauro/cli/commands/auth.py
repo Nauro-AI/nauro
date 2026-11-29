@@ -40,7 +40,7 @@ from nauro.store.config import config_transaction, load_config
 
 logger = logging.getLogger("nauro.auth")
 
-auth_app = typer.Typer(help="Manage authentication for remote sync.")
+auth_app = typer.Typer(help="Manage authentication for remote sync.", no_args_is_help=True)
 
 AUTH0_SCOPES = "openid profile email offline_access read:context write:context"
 REDIRECT_PORT = 18457
