@@ -29,7 +29,7 @@ from nauro.cli.integrations.orchestrator import (
 from nauro.cli.utils import _resolve_project_entry, resolve_target_project
 from nauro.setup.outcomes import ArtifactOutcome
 
-setup_app = typer.Typer(help="Configure tool integrations.")
+setup_app = typer.Typer(help="Configure tool integrations.", no_args_is_help=True)
 
 # Discoverability hint appended to every setup-add success path.
 # `nauro check-decision` (the L1 surface) works from the current shell

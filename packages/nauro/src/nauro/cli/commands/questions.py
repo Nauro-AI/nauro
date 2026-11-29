@@ -16,7 +16,9 @@ from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import echo_post_commit, resolve_target_project
 from nauro.store.filesystem_store import FilesystemStore
 
-questions_app = typer.Typer(help="Maintenance commands for open-questions.md.")
+questions_app = typer.Typer(
+    help="Maintenance commands for open-questions.md.", no_args_is_help=True
+)
 
 
 @questions_app.command(name="migrate")

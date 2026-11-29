@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-validate_app = typer.Typer(help="Validation diagnostics.")
+validate_app = typer.Typer(help="Validation diagnostics.", no_args_is_help=True)
 
 
 @validate_app.command(name="status")

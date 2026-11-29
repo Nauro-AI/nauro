@@ -10,7 +10,7 @@ import typer
 from nauro.store.config import get_config, load_config, unset_config
 from nauro.store.home import config_file
 
-config_app = typer.Typer(help="Inspect and remove Nauro configuration.")
+config_app = typer.Typer(help="Inspect and remove Nauro configuration.", no_args_is_help=True)
 
 
 # Substrings that mark a config key (at any nesting depth) as sensitive. The
