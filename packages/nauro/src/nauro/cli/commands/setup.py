@@ -19,6 +19,7 @@ from nauro.cli._setup_options import (
     WITH_SUBAGENTS_OPTION,
     echo_install_notices,
 )
+from nauro.cli.integrations.codex_home import codex_home_override
 from nauro.cli.integrations.echo import echo_outcomes
 from nauro.cli.integrations.orchestrator import (
     claude_code_surfaces,
@@ -150,11 +151,13 @@ def codex(
         ),
     ),
 ) -> None:
-    """Configure Codex CLI to use Nauro (writes '~/.codex/config.toml')."""
+    """Configure Codex CLI to use Nauro (~/.codex/config.toml or $CODEX_HOME/config.toml)."""
     _echo_outcomes(codex_surfaces(remove=remove, with_hooks=with_hooks))
 
     if not remove:
-        typer.echo("\nNext: run a Codex session - it reads ~/.codex/config.toml on start.")
+        override = codex_home_override()
+        config = str(override / "config.toml") if override is not None else "~/.codex/config.toml"
+        typer.echo(f"\nNext: run a Codex session - it reads {config} on start.")
         if with_hooks:
             typer.echo(f"\n{CODEX_HOOKS_NOTICE}")
         typer.echo(f"\n{CHECK_HINT_LINE}")

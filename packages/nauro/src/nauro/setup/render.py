@@ -466,6 +466,8 @@ def _render_agent(o: AgentOutcome) -> list[str]:
             return [f"  skipped agents on surface {o.surface!r}: {o.detail}"]
         case AgentKind.PRESERVED:
             base = "~/.codex/agents" if o.surface == "codex" else "~/.claude/agents"
+            if o.target is not None:
+                base = str(o.target)
             return [f"  preserved {base}/nauro-* (other projects or uncertain registry evidence)"]
         case AgentKind.REFUSED_SYMLINK:
             return [f"  {o.refusal.message}"]

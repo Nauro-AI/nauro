@@ -21,6 +21,7 @@ from nauro.cli._codex_hooks import (
     _parse_codex_hooks,
 )
 from nauro.cli.integrations import codex_config, json_mcp
+from nauro.cli.integrations.codex_home import codex_home_override
 from nauro.cli.integrations.cursor import cursor_configuration_found
 from nauro.cli.utils import (
     RESOLUTION_NO_PROJECT,
@@ -638,9 +639,11 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
     if skills.legacy_codex_skills:
         count = skills.legacy_codex_skills
         plural = "copy" if count == 1 else "copies"
+        override = codex_home_override()
+        legacy_dir = str(override / "skills") if override is not None else "~/.codex/skills"
         return _broken_line(
-            f"  Skills        BROKEN - {count} legacy Nauro skill {plural} under "
-            "~/.codex/skills; migrate with 'nauro setup all --with-skills' or remove manually",
+            f"  Skills        BROKEN - {count} legacy Nauro skill {plural} under {legacy_dir}; "
+            "migrate with 'nauro setup all --with-skills' or remove manually",
             failures,
         )
     if core.stale or opt_in.stale:

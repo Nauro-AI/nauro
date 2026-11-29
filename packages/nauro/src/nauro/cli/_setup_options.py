@@ -17,7 +17,7 @@ WITH_SUBAGENTS_OPTION = typer.Option(
         "nauro-executor, nauro-reviewer, nauro-tech-lead, nauro-investigator) into "
         "~/.claude/agents/ for Claude Code, .cursor/agents/ in each registered "
         "repo for Cursor when Cursor configuration is found, and ~/.codex/agents/ "
-        "for Codex. Off by default."
+        "(or $CODEX_HOME/agents/) for Codex. Off by default."
     ),
 )
 

@@ -9,6 +9,7 @@ import tomlkit
 from tomlkit.exceptions import ParseError as TOMLParseError
 from tomlkit.items import InlineTable
 
+from nauro.cli.integrations.codex_home import codex_home
 from nauro.cli.nauro_command import _find_nauro_command
 from nauro.setup.outcomes import CodexConfigKind, CodexConfigOutcome, WriteFailure
 from nauro.store._atomic import atomic_write_text
@@ -22,7 +23,7 @@ CODEX_STARTUP_TIMEOUT_SEC = 20
 
 
 def codex_config_path() -> Path:
-    return Path.home() / ".codex" / "config.toml"
+    return codex_home() / "config.toml"
 
 
 @dataclass(frozen=True)

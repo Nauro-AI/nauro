@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from nauro.cli.integrations._bundled_files import bundled_file_refusal, retained_backup_name
+from nauro.cli.integrations.codex_home import codex_home
 from nauro.setup.outcomes import SkillKind, SkillOutcome, WriteFailure
 from nauro.store.write_safety import UserSymlinkRefusal
 
@@ -30,7 +31,7 @@ def codex_skill_dir() -> Path:
 
 
 def legacy_codex_skill_dir() -> Path:
-    return Path.home() / ".codex" / "skills"
+    return codex_home() / "skills"
 
 
 # The legacy ~/.codex/skills copy is moved aside only once its replacement exists.
@@ -180,7 +181,7 @@ def _migrate_legacy_codex_skill_io(source: Path, name: str) -> SkillOutcome | No
     if not skill_file.is_file():
         return None
 
-    backup_root = Path.home() / ".codex" / "nauro-skill-backups"
+    backup_root = source.parent.parent / "nauro-skill-backups"
     backup_root.mkdir(parents=True, exist_ok=True)
     backup = backup_root / name
     suffix = 1
