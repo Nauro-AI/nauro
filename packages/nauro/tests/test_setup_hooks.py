@@ -26,6 +26,7 @@ from nauro.cli.integrations.claude_hooks import (
 from nauro.cli.integrations.codex_hooks import materialize_hooks_codex
 from nauro.cli.integrations.orchestrator import setup_all_surfaces
 from nauro.cli.main import app
+from nauro.cli.nauro_command import _find_nauro_command
 from nauro.setup.outcomes import (
     ClaudeHookKind,
     ClaudeHookOutcome,
@@ -90,10 +91,11 @@ def test_materialize_writes_correct_structure(tmp_path: Path):
     entry = entries[0]
     assert entry["type"] == "command"
     # Command is the resolved nauro path + the hook subcommand, so it fires even
-    # when nauro is off the agent's launch PATH. It still carries the "nauro hook"
-    # marker the remove path matches on.
+    # when nauro is off the agent's launch PATH. The path may be shell-quoted, so the
+    # command ends with the marker the remove path matches on but need not contain
+    # the literal text "nauro hook".
     assert entry["command"].endswith(HOOK_SUBCOMMAND)
-    assert "nauro hook" in entry["command"]
+    assert _find_nauro_command() in entry["command"]
     assert entry["timeout"] == HOOK_TIMEOUT_SECONDS
     # The MVP install is BM25-only: it must not set the embeddings flag.
     assert "NAURO_EMBEDDINGS" not in entry["command"]

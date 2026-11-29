@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -86,11 +87,13 @@ def _nauro_mcp_entry() -> dict:
 
 
 def _nauro_settings_hook_matcher() -> dict:
+    command = _find_nauro_command()
+    executable = command if os.name == "nt" else shlex.quote(command)
     return {
         "hooks": [
             {
                 "type": "command",
-                "command": f"{_find_nauro_command()} {HOOK_SUBCOMMAND}",
+                "command": f"{executable} {HOOK_SUBCOMMAND}",
                 "timeout": HOOK_TIMEOUT_SECONDS,
             }
         ]
