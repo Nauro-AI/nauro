@@ -11,6 +11,7 @@ fixtures; tests that need a specific cwd override on the same monkeypatch.
 
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -162,6 +163,29 @@ def test_init_accepts_valid_name(tmp_path, monkeypatch):
     result = runner.invoke(app, ["init", "valid-name_1"])
     assert result.exit_code == 0, result.output
     assert len(find_projects_by_name_v2("valid-name_1")) == 1
+
+
+def test_init_strips_padded_name_so_records_agree(tmp_path, monkeypatch):
+    """A padded name is stored stripped in the registry and config.json, and status works."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git_init(repo)
+    monkeypatch.chdir(repo)
+    result = runner.invoke(app, ["init", " my-proj "])
+    assert result.exit_code == 0, result.output
+    assert "Initialized project 'my-proj'" in result.output
+    assert len(find_projects_by_name_v2("my-proj")) == 1
+    assert json.loads((repo / ".nauro" / "config.json").read_text())["name"] == "my-proj"
+    assert runner.invoke(app, ["status"]).exit_code == 0
+
+
+def test_init_whitespace_only_name_keeps_empty_name_error(tmp_path, monkeypatch):
+    """A whitespace-only name still exits 1 with the existing message."""
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "   "])
+    assert result.exit_code == 1, result.output
+    assert "Project name cannot be empty." in result.output
 
 
 @pytest.mark.parametrize("bad_name", _INVALID_NAMES)

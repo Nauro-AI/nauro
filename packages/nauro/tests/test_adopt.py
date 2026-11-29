@@ -745,3 +745,15 @@ def test_adopt_outside_a_git_repository_prints_no_subdirectory_note(tmp_path: Pa
     assert "must be run inside a git repository" in result.output
     assert "is inside the git repository at" not in result.output
     assert not (plain / ".nauro").exists()
+
+
+def test_adopt_strips_padded_name_so_records_agree(tmp_path: Path, monkeypatch):
+    """`adopt --name " my-proj "` stores the stripped name everywhere, and status works."""
+    repo = adopt_env(monkeypatch, tmp_path)
+
+    result = runner.invoke(app, ["adopt", "--name", " my-proj "])
+    assert result.exit_code == 0, result.output
+    assert "Adopted project 'my-proj'" in result.output
+    assert len(find_projects_by_name_v2("my-proj")) == 1
+    assert json.loads((repo / ".nauro" / "config.json").read_text())["name"] == "my-proj"
+    assert runner.invoke(app, ["status"]).exit_code == 0
