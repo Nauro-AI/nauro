@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
+import stat
 from pathlib import Path
 
 import pytest
@@ -326,6 +329,101 @@ def test_v2_save_rejects_non_v2_schema_version(tmp_path, monkeypatch):
     """save_registry_v2 refuses to write anything other than schema_version=2."""
     with pytest.raises(RegistrySchemaError):
         save_registry_v2({"projects": {}, "schema_version": 1})
+
+
+# ── unreadable registry.json is copied aside before a write replaces it ──────
+
+_UNREADABLE_REGISTRIES = ["{ not json", "", "[]"]
+
+
+def _corrupt_sidecars(tmp_path) -> list[Path]:
+    return sorted(tmp_path.glob(f"{REGISTRY_FILENAME}.corrupt-*"))
+
+
+@pytest.mark.parametrize("content", _UNREADABLE_REGISTRIES)
+def test_write_over_unreadable_registry_keeps_a_copy(content, tmp_path, monkeypatch, caplog):
+    """The write that replaces an unreadable registry.json first copies it aside."""
+    rf = tmp_path / REGISTRY_FILENAME
+    rf.write_text(content)
+    original = rf.read_bytes()
+
+    with caplog.at_level(logging.WARNING, logger="nauro.registry"):
+        pid, _store = register_project_v2("fresh", [tmp_path])
+
+    sidecars = _corrupt_sidecars(tmp_path)
+    assert len(sidecars) == 1
+    assert sidecars[0].read_bytes() == original
+    written = json.loads(rf.read_text())
+    assert written["schema_version"] == REGISTRY_SCHEMA_VERSION_V2
+    assert written["projects"][pid]["name"] == "fresh"
+    assert str(sidecars[0]) in caplog.text
+
+
+@pytest.mark.parametrize("content", _UNREADABLE_REGISTRIES)
+def test_reads_leave_unreadable_registry_in_place(content, tmp_path, monkeypatch):
+    """Reading an unreadable registry.json neither moves nor copies it."""
+    rf = tmp_path / REGISTRY_FILENAME
+    rf.write_text(content)
+    original = rf.read_bytes()
+
+    assert load_registry_v2() == {"projects": {}, "schema_version": REGISTRY_SCHEMA_VERSION_V2}
+    assert registry.get_project_v2("01KQ6AZGNA0B3QBF67NBXP3S45") is None
+
+    assert rf.read_bytes() == original
+    assert _corrupt_sidecars(tmp_path) == []
+
+
+def test_write_over_valid_registry_leaves_no_copy(tmp_path, monkeypatch):
+    """A readable registry is rewritten in place with unchanged serialization."""
+    register_project_v2("first", [tmp_path])
+    register_project_v2("second", [tmp_path])
+
+    rf = tmp_path / REGISTRY_FILENAME
+    assert _corrupt_sidecars(tmp_path) == []
+    assert rf.read_text() == json.dumps(load_registry_v2(), indent=2) + "\n"
+
+
+@pytest.mark.parametrize("version", [1, 99])
+def test_write_refused_on_other_schema_version_leaves_no_copy(version, tmp_path, monkeypatch):
+    """A registry at another schema_version is refused untouched, never copied aside."""
+    rf = tmp_path / REGISTRY_FILENAME
+    rf.write_text(json.dumps({"projects": {}, "schema_version": version}))
+    original = rf.read_bytes()
+
+    with pytest.raises(RegistrySchemaError):
+        register_project_v2("fresh", [tmp_path])
+
+    assert rf.read_bytes() == original
+    assert _corrupt_sidecars(tmp_path) == []
+
+
+def test_write_proceeds_when_copy_fails(tmp_path, monkeypatch, caplog):
+    """A failed copy is reported and does not block the registry write."""
+    rf = tmp_path / REGISTRY_FILENAME
+    rf.write_text("{ not json")
+
+    def _refuse(src, dst):
+        raise OSError("read-only directory")
+
+    monkeypatch.setattr(shutil, "copy2", _refuse)
+    with caplog.at_level(logging.WARNING, logger="nauro.registry"):
+        pid, _store = register_project_v2("fresh", [tmp_path])
+
+    assert "could not be preserved" in caplog.text
+    assert _corrupt_sidecars(tmp_path) == []
+    assert pid in json.loads(rf.read_text())["projects"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_write_over_unreadable_registry_keeps_file_mode(tmp_path, monkeypatch):
+    """The replacement registry keeps the permission bits of the file it replaces."""
+    rf = tmp_path / REGISTRY_FILENAME
+    rf.write_text("{ not json")
+    rf.chmod(0o600)
+
+    register_project_v2("fresh", [tmp_path])
+
+    assert stat.S_IMODE(rf.stat().st_mode) == 0o600
 
 
 class TestIsCloudProject:

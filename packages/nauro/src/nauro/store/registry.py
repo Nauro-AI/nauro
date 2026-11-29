@@ -10,13 +10,16 @@ The registry is keyed by project_id (ULID) and tracks ``name``, ``mode``,
 
 The retired name-keyed schema_version 1 shape is no longer readable:
 ``load_registry_v2`` rejects it with a manual-migration hint, and read
-paths degrade to an empty registry.
+paths degrade to an empty registry. An unreadable registry.json also reads
+as empty and stays in place, since callers tell corrupt from absent and reads
+run unlocked; the write that replaces it copies it to a sidecar first.
 """
 
 import json
 import logging
 import shutil
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -147,9 +150,40 @@ def load_registry_v2() -> dict:
     return data  # type: ignore[no-any-return]
 
 
+def _quarantine_corrupt_registry(rf: Path) -> None:
+    """Copy an unreadable registry.json to a timestamped sidecar before it is replaced.
+
+    Best-effort: a failed copy is logged and never blocks the write.
+    """
+    if not rf.exists():
+        return
+    try:
+        if isinstance(json.loads(rf.read_text()), dict):
+            return
+    except json.JSONDecodeError:
+        pass
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+    sidecar = rf.with_name(f"{rf.name}.corrupt-{ts}")
+    try:
+        shutil.copy2(rf, sidecar)
+    except OSError:
+        logger.warning(
+            "registry.json was unreadable and could not be preserved (check directory "
+            "permissions) - replacing it with a fresh registry"
+        )
+        return
+    logger.warning(
+        "registry.json was unreadable; preserved a copy at %s before replacing it. "
+        "Repair that copy and restore it as registry.json, or run `nauro reconnect` "
+        "in each repository.",
+        sidecar,
+    )
+
+
 def save_registry_v2(data: dict) -> None:
     """Write a v2 registry atomically, stamping schema_version=2; raises
-    RegistrySchemaError when ``data`` carries any other schema_version."""
+    RegistrySchemaError when ``data`` carries any other schema_version. An
+    unreadable registry.json already on disk is copied aside before it is replaced."""
     data.setdefault("schema_version", REGISTRY_SCHEMA_VERSION_V2)
     if data["schema_version"] != REGISTRY_SCHEMA_VERSION_V2:
         raise RegistrySchemaError(
@@ -157,6 +191,7 @@ def save_registry_v2(data: dict) -> None:
             f"{data['schema_version']!r}; expected {REGISTRY_SCHEMA_VERSION_V2}."
         )
     rf = registry_file()
+    _quarantine_corrupt_registry(rf)
     atomic_write_text(rf, json.dumps(data, indent=2) + "\n")
 
 
