@@ -471,3 +471,14 @@ def test_watchdog_refuses_a_late_send_even_before_its_timer_fires(automatic):
         renewal.renew_requested_credentials(request, client, watchdog)
     assert automatic.connection.store().read() == before
     assert automatic.calls == []
+
+
+def test_remaining_clamps_floating_point_rounding_at_power_of_two_boundary(monkeypatch):
+    # On Windows, coarse monotonic ticks can return the same timestamp twice;
+    # near a power-of-two boundary (e.g. 1023.9), (t + 8.0) - t rounds up above
+    # RENEWAL_TIMEOUT_SECONDS in IEEE-754 float arithmetic.
+    boundary_tick = 1023.9
+    assert (boundary_tick + renewal.RENEWAL_TIMEOUT_SECONDS) - boundary_tick > renewal.RENEWAL_TIMEOUT_SECONDS
+    monkeypatch.setattr(renewal.time, "monotonic", lambda: boundary_tick)
+    deadline = renewal.renewal_deadline()
+    assert 0 < renewal._remaining(deadline) <= renewal.RENEWAL_TIMEOUT_SECONDS
