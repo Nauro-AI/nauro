@@ -975,6 +975,33 @@ def test_extract_adr_rationale_without_madr_headings_is_unchanged():
     assert _extract_adr_rationale(content) == "Legacy context.\n\nLegacy decision."
 
 
+def test_import_adr_cli_skips_titles_over_the_limit(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    boundary_title = "é" * 300
+    titles = [
+        ("0001-long.md", "x" * 301),
+        ("0002-boundary.md", f"2. {boundary_title}"),
+        ("0003-short.md", "Use SQLite"),
+    ]
+    for filename, title in titles:
+        (adr_dir / filename).write_text(f"# {title}\n\n## Decision\n\nDo it.\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["import", "--adr", str(adr_dir)])
+
+    assert result.exit_code == 0
+    assert "2 ADR(s) imported" in result.output
+    assert "1 ADR(s) skipped" in result.output
+    assert "0001-long.md: title exceeds 300 characters (got 301)" in result.output
+    decisions = sorted((store / "decisions").glob("*.md"))
+    assert len(decisions) == 3
+    assert f"# 002 — {boundary_title}\n" in decisions[1].read_text(encoding="utf-8")
+    assert "# 003 — Use SQLite\n" in decisions[2].read_text(encoding="utf-8")
+
+
 def test_import_adr_cli_integration(tmp_path: Path, monkeypatch, madr_directory: Path):
     """Test ADR import via CLI."""
     _pid, store = register_project_v2("myproj", [tmp_path])
