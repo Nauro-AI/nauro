@@ -5,12 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from nauro.cli.integrations._bundled_files import bundled_file_refusal, retained_backup_name
+from nauro.cli.integrations.claude_config_dir import claude_config_dir, claude_config_dir_override
 from nauro.cli.integrations.codex_home import codex_home, codex_home_override
 from nauro.setup.outcomes import AgentKind, AgentOutcome, WriteFailure
 
 
 def _claude_agent_dir() -> Path:
-    return Path.home() / ".claude" / "agents"
+    return claude_config_dir() / "agents"
 
 
 def _codex_agent_dir() -> Path:
@@ -59,7 +60,7 @@ def materialize_agents(
         ]
 
     if remove and not clear_user_scope:
-        override = codex_home_override() if surface == "codex" else None
+        override = codex_home_override() if surface == "codex" else claude_config_dir_override()
         target = override / "agents" if override is not None else None
         return [AgentOutcome(AgentKind.PRESERVED, surface=surface, target=target)]
 

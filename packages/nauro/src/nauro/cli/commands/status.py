@@ -822,6 +822,28 @@ def _quarantined_collisions(store_path: Path) -> _QuarantineReport:
 # ── Human table emission ────────────────────────────────────────────────────
 
 
+def _emit_claude_config_dir_notice() -> None:
+    value = os.environ.get("CLAUDE_CONFIG_DIR")
+    if value is None:
+        return
+    if value == "":
+        typer.echo(
+            "  Note: CLAUDE_CONFIG_DIR is set but empty. nauro uses ~/.claude; "
+            "Claude Code reads skills and subagents from the folder it is started from instead.",
+            err=True,
+        )
+        return
+    directory = Path(value)
+    if not directory.is_absolute():
+        typer.echo(
+            f"  Warning: CLAUDE_CONFIG_DIR is not an absolute path ({value!r}). "
+            "Claude Code resolves it against the folder it is started from and does not expand "
+            "'~', so it may not read the skills and subagents nauro manages in "
+            f"{directory.absolute()}. Use an absolute path.",
+            err=True,
+        )
+
+
 def _emit_human_status(facts: _StatusFacts) -> None:
     typer.echo(f"Project: {facts.project_name}")
     typer.echo(f"Store:   {facts.store_path}\n")
@@ -1128,6 +1150,8 @@ def status(
 
     from nauro.cli.generation_reads import status_command
 
+    if not json_output:
+        _emit_claude_config_dir_notice()
     if status_command(store_path.name, json_output=json_output):
         return
     facts = _collect_status(project_name, store_path, no_probe=no_probe)
