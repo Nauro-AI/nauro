@@ -317,3 +317,19 @@ def test_note_question_over_max_title_length_succeeds(tmp_path: Path, monkeypatc
     assert result.exit_code == 0, result.output
     assert "Question added" in result.output
     assert long_question in (store / "open-questions.md").read_text(encoding="utf-8")
+
+
+def test_note_rejects_multiline_decision_and_question(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    for payload in ("First line\nSecond line", "First line\r\nSecond line", "Question?\nMore detail"):
+        result = runner.invoke(app, ["note", payload])
+        assert result.exit_code == 1
+        assert "single line" in result.output.lower()
+
+    assert list((store / "decisions").glob("*.md")) == []
+    assert "Question?" not in (store / "open-questions.md").read_text(encoding="utf-8")
