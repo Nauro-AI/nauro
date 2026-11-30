@@ -39,6 +39,15 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
 
 
+def _is_utf8(path: Path) -> bool:
+    """Return True when the file's bytes decode as strict UTF-8 (a BOM is valid)."""
+    try:
+        path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def _decision_exists(store: FilesystemStore, title: str, rationale: str) -> bool:
     """Return True when the hash index points to an existing decision file."""
     target_hash = compute_hash(title, rationale)
@@ -298,9 +307,11 @@ def _import_adrs(
 ) -> dict[str, Any]:
     """Import ADR files (``NNN-title.md``/``NNNN-title.md``, ascending by number) into the
     store; ``strict_alternatives`` selects the strict extractor over the legacy path. Returns
-    ``imported``, ``skipped``, ``_skipped_reasons``, and ``_ignored_files`` if any other .md."""
+    ``imported``, ``skipped``, ``_skipped_reasons``, ``_ignored_files`` if any other .md, and
+    ``_replaced_files`` for non-UTF-8 imports."""
     counts: dict[str, Any] = {"imported": 0, "skipped": 0}
     skipped_reasons: list[str] = []
+    replaced_files: list[str] = []
 
     # Find ADR files matching NNN- or NNNN- patterns
     adr_pattern = re.compile(r"^(\d{3,4})-.+\.md$")
@@ -320,10 +331,13 @@ def _import_adrs(
 
     for _num, adr_path in adr_files:
         content = _read(adr_path)
+        not_utf8 = not _is_utf8(adr_path)
         title = _extract_adr_title(_strip_adr_front_matter(content)) or ""
         title_skip_reason = _adr_title_skip_reason(title)
         if title_skip_reason is not None:
             counts["skipped"] += 1
+            if not_utf8 and not title:
+                title_skip_reason = f"not valid UTF-8, {title_skip_reason}"
             skipped_reasons.append(f"{adr_path.name}: {title_skip_reason}")
             continue
 
@@ -357,6 +371,8 @@ def _import_adrs(
             confidence=confidence,
         ):
             counts["imported"] += 1
+            if not_utf8:
+                replaced_files.append(adr_path.name)
         else:
             counts["skipped"] += 1
             skipped_reasons.append(f"{adr_path.name}: already in store")
@@ -364,6 +380,8 @@ def _import_adrs(
     counts["_skipped_reasons"] = skipped_reasons
     if ignored_files:
         counts["_ignored_files"] = sorted(ignored_files)
+    if replaced_files:
+        counts["_replaced_files"] = replaced_files
     return counts
 
 
@@ -682,6 +700,8 @@ def import_cmd(
                 )
                 for name in ignored_files:
                     typer.echo(f"    - {name}")
+            for name in adr_counts.get("_replaced_files", []):
+                typer.echo(f"    - {name}: not valid UTF-8, some characters were replaced")
             if adr_counts["imported"] == 0 and adr_counts["skipped"] == 0:
                 typer.echo(
                     "  Warning: no ADRs imported. Files must be named '<NNN>-title.md' "
