@@ -138,6 +138,11 @@ def _show_decisions(all_decs: list[Decision], show_all: bool = False) -> None:
             typer.echo(f"{d.num:03d}      active       v{d.version:<3} {d.title}")
 
 
+def _one_line(trigger: str | None) -> str:
+    """Collapse every run of whitespace in a trigger to one space, or "-" if empty."""
+    return " ".join((trigger or "").split()) or "-"
+
+
 def _show_summary(store_path: Path, snapshots: list[dict]) -> None:
     """Display snapshot metadata table."""
     typer.echo(f"{'Version':<10} {'Timestamp':<22} {'Trigger'}")
@@ -146,7 +151,7 @@ def _show_summary(store_path: Path, snapshots: list[dict]) -> None:
     for snap in snapshots:
         version = f"v{snap['version']:03d}"
         ts = snap["timestamp"][:19].replace("T", " ")
-        trigger = snap.get("trigger", "") or "-"
+        trigger = _one_line(snap.get("trigger"))
 
         if len(trigger) > 30:
             trigger = trigger[:27] + "..."
@@ -163,7 +168,7 @@ def _show_full(store_path: Path, snapshots: list[dict]) -> None:
         snap = load_snapshot(store_path, snap_meta["version"])
         version = f"v{snap['version']:03d}"
         ts = snap["timestamp"][:19].replace("T", " ")
-        trigger = snap.get("trigger", "") or "-"
+        trigger = _one_line(snap.get("trigger"))
 
         typer.echo(f"Snapshot {version}  |  {ts}  |  {trigger}")
         typer.echo("-" * 60)
