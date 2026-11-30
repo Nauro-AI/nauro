@@ -264,16 +264,17 @@ def _render_claude_hook(o: ClaudeHookOutcome) -> list[str]:
 
 
 def _render_claude_user_config(o: ClaudeUserConfigOutcome) -> list[str]:
+    target = o.target or "~/.claude.json"
     match o.kind:
         case ClaudeUserConfigKind.REFUSED_SYMLINK:
             return [f"  skipped user-scope prune: {o.refusal.message}"]
         case ClaudeUserConfigKind.INVALID_UTF8:
-            return ["  skipped user-scope prune: ~/.claude.json is not valid UTF-8"]
+            return [f"  skipped user-scope prune: {target} is not valid UTF-8"]
         case ClaudeUserConfigKind.NOT_JSON_OBJECT:
-            return ["  skipped user-scope prune: ~/.claude.json is not a JSON object"]
+            return [f"  skipped user-scope prune: {target} is not a JSON object"]
         case ClaudeUserConfigKind.PRUNED:
             return [
-                "  removed redundant user-scope HTTP nauro entry from ~/.claude.json "
+                f"  removed redundant user-scope HTTP nauro entry from {target} "
                 "(project-scope stdio is canonical)"
             ]
         case _:

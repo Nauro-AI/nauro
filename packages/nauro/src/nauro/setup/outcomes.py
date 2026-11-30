@@ -132,10 +132,11 @@ class ClaudeUserConfigKind(Enum):
 
 @dataclass(frozen=True)
 class ClaudeUserConfigOutcome:
-    """Result of the user-scope ``~/.claude.json`` MCP prune."""
+    """Result of pruning a user-scope Claude Code MCP entry."""
 
     kind: ClaudeUserConfigKind
     refusal: UserSymlinkRefusal | None = None
+    target: Path | None = None
 
 
 class LegacyKind(Enum):

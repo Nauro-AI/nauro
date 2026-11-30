@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from nauro.cli.integrations._bundled_files import bundled_file_refusal, retained_backup_name
+from nauro.cli.integrations.claude_config_dir import claude_config_dir, claude_config_dir_override
 from nauro.cli.integrations.codex_home import codex_home
 from nauro.setup.outcomes import SkillKind, SkillOutcome, WriteFailure
 from nauro.store.write_safety import UserSymlinkRefusal
@@ -23,7 +24,7 @@ OPT_IN_SKILL_NAMES: tuple[str, ...] = (
 
 
 def claude_skill_dir() -> Path:
-    return Path.home() / ".claude" / "skills"
+    return claude_config_dir() / "skills"
 
 
 def codex_skill_dir() -> Path:
@@ -210,7 +211,7 @@ def materialize_skills_claude_code(
     with_skills: bool = False,
     force_overwrite: bool = False,
 ) -> list[SkillOutcome]:
-    """Install or remove the Nauro skills under ``~/.claude/skills/``.
+    """Install or remove the Nauro skills in the active Claude Code profile.
     ``clear_user_scope=False`` preserves the files on the remove path, because other registered
     projects still depend on them. ``with_skills`` extends the set with ``OPT_IN_SKILL_NAMES``.
     """
@@ -218,7 +219,8 @@ def materialize_skills_claude_code(
 
     base = claude_skill_dir()
     if remove and not clear_user_scope:
-        return [SkillOutcome(SkillKind.PRESERVED, base_label="~/.claude/skills")]
+        label = str(base) if claude_config_dir_override() is not None else "~/.claude/skills"
+        return [SkillOutcome(SkillKind.PRESERVED, base_label=label)]
 
     results: list[SkillOutcome] = []
     for name in _resolved_skill_names(with_skills):
