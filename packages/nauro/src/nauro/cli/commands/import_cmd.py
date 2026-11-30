@@ -23,6 +23,13 @@ from nauro.store.filesystem_store import FilesystemStore
 from nauro.store.journal import record_event
 from nauro.store.store_lock import store_write_lock
 
+_INACTIVE_ADR_STATUS_PREFIXES = (
+    ("superseded", "superseded"),
+    ("superceded", "superseded"),
+    ("deprecated", "deprecated"),
+    ("rejected", "rejected"),
+)
+
 
 def _read(path: Path) -> str:
     """Read an import source, replacing undecodable bytes and dropping a leading BOM.
@@ -309,7 +316,11 @@ def _import_adrs(
 
         status = (_extract_section(content, "Status") or "").strip().lower()
         inactive_status = next(
-            (word for word in ("superseded", "deprecated", "rejected") if status.startswith(word)),
+            (
+                canonical
+                for prefix, canonical in _INACTIVE_ADR_STATUS_PREFIXES
+                if status.startswith(prefix)
+            ),
             None,
         )
         if inactive_status is not None:
