@@ -712,6 +712,37 @@ def test_import_cli_skips_inactive_adrs(tmp_path: Path, monkeypatch):
     ]
 
 
+def test_import_cli_skips_adr_tools_superceded_status(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-first-record.md").write_text(
+        "# 1. First Record\n\n## Status\n\n"
+        "Superceded by [2. Second Record](0002-second-record.md)\n\n"
+        "## Decision\n\nUse the first record.\n",
+        encoding="utf-8",
+    )
+    (adr_dir / "0002-second-record.md").write_text(
+        "# 2. Second Record\n\n## Status\n\nAccepted\n\n"
+        "Supercedes [1. First Record](0001-first-record.md)\n\n"
+        "## Decision\n\nUse the second record.\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["import", "--adr", str(adr_dir)])
+
+    assert result.exit_code == 0
+    assert "1 ADR(s) imported" in result.output
+    assert "1 ADR(s) skipped" in result.output
+    assert "0001-first-record.md: status is superseded" in result.output
+    assert sorted(p.name for p in (store / "decisions").glob("*.md")) == [
+        "001-initial-setup.md",
+        "002-second-record.md",
+    ]
+
+
 @pytest.mark.parametrize(
     ("status", "confidence"), [("Accepted", "high"), ("Proposed", "medium"), (None, "medium")]
 )
