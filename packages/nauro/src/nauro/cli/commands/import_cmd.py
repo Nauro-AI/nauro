@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import typer
-from nauro_core.constants import STATE_CURRENT_FILENAME
+from nauro_core.constants import MAX_TITLE_LENGTH, STATE_CURRENT_FILENAME
 from nauro_core.operations import update_state as _update_state_op
 from nauro_core.operations.propose_decision import _load_hash_index, _write_decision_direct
 from nauro_core.validation import compute_hash
@@ -281,6 +281,15 @@ def _parse_and_import_decisions(content: str, store_path: Path) -> int:
     return count
 
 
+def _adr_title_skip_reason(title: str) -> str | None:
+    if not title:
+        return "no title heading found"
+    length = len(title)
+    if length > MAX_TITLE_LENGTH:
+        return f"title exceeds {MAX_TITLE_LENGTH} characters (got {length})"
+    return None
+
+
 def _import_adrs(
     adr_dir: Path,
     store_path: Path,
@@ -308,10 +317,11 @@ def _import_adrs(
 
     for _num, adr_path in adr_files:
         content = _read(adr_path)
-        title = _extract_adr_title(_strip_adr_front_matter(content))
-        if not title:
+        title = _extract_adr_title(_strip_adr_front_matter(content)) or ""
+        title_skip_reason = _adr_title_skip_reason(title)
+        if title_skip_reason is not None:
             counts["skipped"] += 1
-            skipped_reasons.append(f"{adr_path.name}: no title heading found")
+            skipped_reasons.append(f"{adr_path.name}: {title_skip_reason}")
             continue
 
         status = (_extract_section(content, "Status") or "").strip().lower()
