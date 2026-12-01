@@ -77,7 +77,7 @@ def _remaining(deadline: float) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise RenewalError(TIMEOUT_MESSAGE)
-    return min(remaining, RENEWAL_TIMEOUT_SECONDS)
+    return remaining
 
 
 def _final_wait(deadline: float) -> float:
