@@ -217,6 +217,41 @@ class TestLogHumanAsciiRules:
             assert "─" not in output
             assert "═" not in output
 
+    def test_multiline_trigger_prints_on_one_line(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        capture_snapshot(store, trigger="Subject line\n\nBody text")
+
+        summary = runner.invoke(app, ["log"])
+        assert summary.exit_code == 0, summary.output
+        rows = [line for line in summary.output.splitlines() if line.startswith("v001")]
+        assert len(rows) == 1
+        assert rows[0].endswith("Subject line Body text")
+        assert "Body text" not in summary.output.splitlines()
+
+        full = runner.invoke(app, ["log", "--full"])
+        assert full.exit_code == 0, full.output
+        assert "|  Subject line Body text\n" in full.output
+
+        raw = json.loads(runner.invoke(app, ["log", "--json"]).output)
+        assert raw[0]["trigger"] == "Subject line\n\nBody text"
+
+    def test_long_trigger_is_cut_after_collapsing(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        capture_snapshot(store, trigger="state: Done.\nNext: ship the importer today")
+
+        result = runner.invoke(app, ["log"])
+        assert result.exit_code == 0, result.output
+        row = next(line for line in result.output.splitlines() if line.startswith("v001"))
+        assert row.endswith("state: Done. Next: ship the...")
+
+    def test_whitespace_only_trigger_shows_dash(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        capture_snapshot(store, trigger=" \n\t ")
+
+        result = runner.invoke(app, ["log"])
+        row = next(line for line in result.output.splitlines() if line.startswith("v001"))
+        assert row.rstrip().endswith("-")
+
     def test_decisions_survive_one_malformed_decision_file(self, tmp_path, monkeypatch):
         """A hand-edited decision file with broken YAML frontmatter must not
         crash ``log --decisions``; it should keep rendering the valid decisions."""
