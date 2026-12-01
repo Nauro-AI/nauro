@@ -7,6 +7,22 @@ from nauro.store.registry import register_project_v2
 from nauro.store.repo_config import save_repo_config
 
 
+def test_note_refuses_text_over_the_limits_the_store_enforces(tmp_path):
+    register_project_v2("Proj", [tmp_path / "repo"])
+
+    question = CliRunner().invoke(app, ["note", "-q", "x" * 2000 + "?", "--project", "Proj"])
+    rationale = CliRunner().invoke(
+        app, ["note", "Pick sqlite", "-r", "y" * 10001, "--project", "Proj"]
+    )
+    at_limit = CliRunner().invoke(app, ["note", "-q", "x" * 1999 + "?", "--project", "Proj"])
+
+    assert question.exit_code == 1
+    assert question.stderr == "Question exceeds maximum length of 2000 characters (got 2001).\n"
+    assert rationale.exit_code == 1
+    assert rationale.stderr == "Rationale exceeds maximum length of 10000 characters (got 10001).\n"
+    assert at_limit.exit_code == 0
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
