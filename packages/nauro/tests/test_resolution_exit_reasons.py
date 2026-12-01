@@ -95,3 +95,39 @@ def test_no_project(tmp_path: Path, monkeypatch, capsys) -> None:
     assert exc.exit_code == 1
     assert exc.guidance == "No project found for current directory.\nRun 'nauro init' first."
     assert err == exc.guidance + "\n"
+
+
+def test_ambiguous_project_disambiguates_by_id(tmp_path: Path, capsys) -> None:
+    pid1, store1 = register_project_v2("dup", [tmp_path / "a"])
+    pid2, store2 = register_project_v2("dup", [tmp_path / "b"])
+
+    exc, _err = _resolution_failure(capsys, "dup")
+    assert exc.reason == RESOLUTION_AMBIGUOUS_PROJECT
+
+    assert resolve_target_project(pid1) == ("dup", store1)
+    assert resolve_target_project(pid2) == ("dup", store2)
+
+
+def test_unknown_project_id_still_fails(tmp_path: Path, capsys) -> None:
+    register_project_v2("known", [tmp_path / "a"])
+    missing_id = "01ZZZZZZZZZZZZZZZZZZZZZZZZ"
+
+    exc, err = _resolution_failure(capsys, missing_id)
+
+    assert exc.reason == RESOLUTION_UNKNOWN_PROJECT
+    assert exc.exit_code == 1
+    assert exc.guidance == f"Unknown project '{missing_id}'.\nAvailable projects: known"
+    assert err == exc.guidance + "\n"
+
+
+def test_disconnected_project_via_project_id_flag(tmp_path: Path, capsys) -> None:
+    pid, store_path = register_project_v2("gone", [tmp_path / "a"])
+    shutil.rmtree(store_path)
+
+    exc, err = _resolution_failure(capsys, pid)
+
+    assert isinstance(exc, DisconnectedProjectExit)
+    assert exc.reason == RESOLUTION_DISCONNECTED_PROJECT
+    assert exc.exit_code == 1
+    assert "nauro reconnect" in exc.guidance
+    assert err == exc.guidance + "\n"

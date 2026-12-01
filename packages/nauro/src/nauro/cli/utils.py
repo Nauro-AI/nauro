@@ -156,13 +156,24 @@ def _available_project_names() -> list[str]:
     return sorted(names - {""})
 
 
+def _resolve_registered_store(pid: str) -> Path | None:
+    """Resolve ``pid`` to its store path, or raise ``DisconnectedProjectExit`` if disconnected."""
+    connection = resolve_registered_project(pid)
+    if isinstance(connection, DisconnectedProject):
+        typer.echo(connection.guidance, err=True)
+        raise DisconnectedProjectExit(connection.guidance)
+    if connection is not None:
+        return connection.store_path
+    return None
+
+
 def resolve_target_project(project_flag: str | None) -> tuple[str, Path]:
     """Resolve the target project from ``--project`` or the cwd, as ``(display_name, store_path)``.
     Raises ``ProjectResolutionExit`` carrying the pinned reason and the printed guidance when
     nothing resolves.
     """
     if project_flag is not None:
-        # 1 — registry lookup by name
+        # 1 — registry lookup by name, falling back to exact project id
         matches = find_projects_by_name_v2(project_flag)
         if len(matches) > 1:
             # Show the full ULID, not a prefix: ULIDs minted seconds apart share
@@ -178,12 +189,15 @@ def resolve_target_project(project_flag: str | None) -> tuple[str, Path]:
             raise ProjectResolutionExit(RESOLUTION_AMBIGUOUS_PROJECT, message)
         if len(matches) == 1:
             pid, _entry = matches[0]
-            connection = resolve_registered_project(pid)
-            if isinstance(connection, DisconnectedProject):
-                typer.echo(connection.guidance, err=True)
-                raise DisconnectedProjectExit(connection.guidance)
-            if connection is not None:
-                return project_flag, connection.store_path
+            store_path = _resolve_registered_store(pid)
+            if store_path is not None:
+                return project_flag, store_path
+        else:
+            entry = get_project_v2(project_flag)
+            if entry is not None:
+                store_path = _resolve_registered_store(project_flag)
+                if store_path is not None:
+                    return entry.get("name") or project_flag, store_path
 
         available = _available_project_names()
         lines = [f"Unknown project '{project_flag}'."]
