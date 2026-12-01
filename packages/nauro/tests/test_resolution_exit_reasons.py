@@ -46,6 +46,16 @@ def test_ambiguous_project(tmp_path: Path, capsys) -> None:
     assert err == exc.guidance + "\n"
 
 
+def test_project_flag_accepts_id(tmp_path: Path) -> None:
+    pid, _store = register_project_v2("dup", [tmp_path / "a"])
+    register_project_v2("dup", [tmp_path / "b"])
+
+    name, store_path = resolve_target_project(pid)
+
+    assert name == "dup"
+    assert store_path == _store
+
+
 def test_unknown_project(tmp_path: Path, capsys) -> None:
     register_project_v2("known", [tmp_path / "a"])
 

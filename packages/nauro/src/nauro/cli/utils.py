@@ -156,34 +156,50 @@ def _available_project_names() -> list[str]:
     return sorted(names - {""})
 
 
+def _resolve_by_name_or_id(project_flag: str) -> tuple[str, Path] | None:
+    """Resolve ``--project`` by name, then by exact id; None when neither matches."""
+    matches = find_projects_by_name_v2(project_flag)
+    if len(matches) > 1:
+        # Show the full ULID, not a prefix: ULIDs minted seconds apart share
+        # a long time-based prefix, so a short slice can render identically
+        # for every match and is not accepted as a --project value anyway.
+        ids = ", ".join(
+            f"{name} ({pid})" for pid, _entry in matches[:5] for name in [_entry.get("name", "?")]
+        )
+        message = f"Multiple projects named '{project_flag}'. Disambiguate by id: {ids}"
+        typer.echo(message, err=True)
+        raise ProjectResolutionExit(RESOLUTION_AMBIGUOUS_PROJECT, message)
+
+    display, pid = project_flag, None
+    if matches:
+        pid = matches[0][0]
+    else:
+        entry = get_project_v2(project_flag)
+        if entry is not None:
+            pid = project_flag
+            display = str(entry.get("name") or project_flag)
+    if pid is None:
+        return None
+
+    connection = resolve_registered_project(pid)
+    if isinstance(connection, DisconnectedProject):
+        typer.echo(connection.guidance, err=True)
+        raise DisconnectedProjectExit(connection.guidance)
+    if connection is None:
+        return None
+    return display, connection.store_path
+
+
 def resolve_target_project(project_flag: str | None) -> tuple[str, Path]:
     """Resolve the target project from ``--project`` or the cwd, as ``(display_name, store_path)``.
     Raises ``ProjectResolutionExit`` carrying the pinned reason and the printed guidance when
     nothing resolves.
     """
     if project_flag is not None:
-        # 1 — registry lookup by name
-        matches = find_projects_by_name_v2(project_flag)
-        if len(matches) > 1:
-            # Show the full ULID, not a prefix: ULIDs minted seconds apart share
-            # a long time-based prefix, so a short slice can render identically
-            # for every match and is not accepted as a --project value anyway.
-            ids = ", ".join(
-                f"{name} ({pid})"
-                for pid, _entry in matches[:5]
-                for name in [_entry.get("name", "?")]
-            )
-            message = f"Multiple projects named '{project_flag}'. Disambiguate by id: {ids}"
-            typer.echo(message, err=True)
-            raise ProjectResolutionExit(RESOLUTION_AMBIGUOUS_PROJECT, message)
-        if len(matches) == 1:
-            pid, _entry = matches[0]
-            connection = resolve_registered_project(pid)
-            if isinstance(connection, DisconnectedProject):
-                typer.echo(connection.guidance, err=True)
-                raise DisconnectedProjectExit(connection.guidance)
-            if connection is not None:
-                return project_flag, connection.store_path
+        # 1 — registry lookup by name, then by id
+        resolved = _resolve_by_name_or_id(project_flag)
+        if resolved is not None:
+            return resolved
 
         available = _available_project_names()
         lines = [f"Unknown project '{project_flag}'."]
