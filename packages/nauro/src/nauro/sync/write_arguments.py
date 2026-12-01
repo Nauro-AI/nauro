@@ -59,6 +59,13 @@ def validate_write_arguments(
             validate_question_content(arguments)
         required = list(WRITE_SPECS[operation]["input_schema"].get("required", []))
         _require_strings(arguments, required, "Submit")
+        if operation == "update_state" and validate_content:
+            delta = arguments.get("delta")
+            if isinstance(delta, str) and not delta.strip():
+                raise ValueError(
+                    "Delta is blank. Pass the new current state as text. "
+                    "The current state was not changed."
+                )
 
 
 def validate_question_content(arguments: dict[str, Any]) -> None:
