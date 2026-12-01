@@ -100,8 +100,6 @@ def _edit_json_mcp(repo_path: Path, *, remove: bool) -> JsonMcpOutcome:
     if not remove and wiring_path_is_tracked(repo_path, _MCP_JSON):
         return JsonMcpOutcome(JsonMcpKind.REFUSED_TRACKED, repo_path, _MCP_JSON)
     config_path = repo_path / _MCP_JSON
-    nauro_cmd = _find_nauro_command()
-    nauro_entry = {"command": nauro_cmd, "args": ["serve", "--stdio"]}
 
     if config_path.exists():
         try:
@@ -150,7 +148,11 @@ def _edit_json_mcp(repo_path: Path, *, remove: bool) -> JsonMcpOutcome:
     # The parse guarantees mcpServers is absent or an object here, so setdefault
     # always lands on a dict. Overwrite only Nauro's own entry; every sibling
     # entry stays byte-identical because Nauro does not own it.
-    raw.setdefault("mcpServers", {})["nauro"] = nauro_entry
+    # Only a write records the command, so only a write looks it up and warns.
+    raw.setdefault("mcpServers", {})["nauro"] = {
+        "command": _find_nauro_command(),
+        "args": ["serve", "--stdio"],
+    }
     write_json_config(config_path, raw)
     ignore_result = ensure_wiring_ignored(repo_path, _MCP_JSON)
     # The advisory warnings degrade gracefully: once the file is ignored they

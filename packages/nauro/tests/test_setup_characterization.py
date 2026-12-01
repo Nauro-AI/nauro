@@ -1212,6 +1212,22 @@ class TestResolverWarningShape:
             " install nauro, or uv tool install nauro) and re-run 'nauro setup all'.\n"
         )
 
+    def test_remove_does_not_look_up_the_command(self, tmp_path: Path, monkeypatch):
+        """Removal writes no command, so it never resolves one and never warns about it."""
+        from nauro.cli.integrations import json_mcp
+
+        _register_project(tmp_path, monkeypatch)
+        assert runner.invoke(app, ["setup", "claude-code"]).exit_code == 0
+
+        def boom() -> str:
+            raise AssertionError("remove looked up the nauro command")
+
+        monkeypatch.setattr(json_mcp, "_find_nauro_command", boom)
+
+        result = runner.invoke(app, ["setup", "claude-code", "--remove"])
+
+        assert result.exit_code == 0
+
     def test_unresolved_warning_once_on_stderr(self, tmp_path: Path, monkeypatch):
         """No candidate runs at all: one unresolved warning per invocation."""
         from nauro.cli import nauro_command
