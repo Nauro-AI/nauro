@@ -905,6 +905,80 @@ def test_import_skips_non_adr_markdown(scaffolded_store: Path, tmp_path: Path):
     assert len(decisions) == 2  # 001 scaffold + 1 imported
 
 
+def _write_adr(path: Path) -> None:
+    path.write_text(
+        "# Use Postgres\n\n## Context\n\nWe need a database.\n\n## Decision\n\nPostgres.\n",
+        encoding="utf-8",
+    )
+
+
+def test_import_adr_names_files_left_out_by_name(scaffolded_store: Path, tmp_path: Path):
+    adr_dir = tmp_path / "named_adrs"
+    adr_dir.mkdir()
+    _write_adr(adr_dir / "0001-use-postgres.md")
+    _write_adr(adr_dir / "adr-0002-use-kafka.md")
+    _write_adr(adr_dir / "20240115-use-redis.md")
+    (adr_dir / "README.md").write_text("# README\n", encoding="utf-8")
+    (adr_dir / "template.md").write_text("# Template\n", encoding="utf-8")
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 0
+    assert counts["_skipped_reasons"] == []
+    assert counts["_ignored_files"] == [
+        "20240115-use-redis.md",
+        "README.md",
+        "adr-0002-use-kafka.md",
+        "template.md",
+    ]
+
+
+def test_import_cli_lists_adr_files_left_out_by_name(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    _write_adr(adr_dir / "0001-use-postgres.md")
+    _write_adr(adr_dir / "adr-0002-use-kafka.md")
+    _write_adr(adr_dir / "20240115-use-redis.md")
+    (adr_dir / "README.md").write_text("# README\n", encoding="utf-8")
+    (adr_dir / "template.md").write_text("# Template\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["import", "--adr", str(adr_dir)])
+
+    assert result.exit_code == 0
+    assert "1 ADR(s) imported" in result.output
+    assert "0 ADR(s) skipped" in result.output
+    assert (
+        "  4 .md file(s) not imported: ADR files must be named '<NNN>-title.md' "
+        "(e.g. 0001-use-postgres.md)\n"
+        "    - 20240115-use-redis.md\n"
+        "    - README.md\n"
+        "    - adr-0002-use-kafka.md\n"
+        "    - template.md\n"
+    ) in result.output
+
+
+def test_import_cli_output_unchanged_when_every_adr_name_matches(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    _write_adr(adr_dir / "0001-use-postgres.md")
+
+    result = runner.invoke(app, ["import", "--adr", str(adr_dir)])
+
+    assert result.exit_code == 0
+    lines = result.output.splitlines()
+    skipped = lines.index("  0 ADR(s) skipped")
+    assert lines[skipped - 1] == "  1 ADR(s) imported"
+    assert lines[skipped + 1].startswith("  Next: run 'nauro sync'")
+    assert "not imported" not in result.output
+
+
 def test_import_adr_empty_directory(scaffolded_store: Path, tmp_path: Path):
     """Test import from empty directory."""
     empty_dir = tmp_path / "empty_adrs"

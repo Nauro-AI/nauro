@@ -296,21 +296,24 @@ def _import_adrs(
     *,
     strict_alternatives: bool = False,
 ) -> dict[str, Any]:
-    """Import ADR files (``NNN-title.md``/``NNNN-title.md``, ascending by number) into
-    the store; ``strict_alternatives`` selects the strict extractor over the legacy
-    path. Returns a counts dict: ``imported``, ``skipped``, ``_skipped_reasons``."""
+    """Import ADR files (``NNN-title.md``/``NNNN-title.md``, ascending by number) into the
+    store; ``strict_alternatives`` selects the strict extractor over the legacy path. Returns
+    ``imported``, ``skipped``, ``_skipped_reasons``, and ``_ignored_files`` if any other .md."""
     counts: dict[str, Any] = {"imported": 0, "skipped": 0}
     skipped_reasons: list[str] = []
 
     # Find ADR files matching NNN- or NNNN- patterns
     adr_pattern = re.compile(r"^(\d{3,4})-.+\.md$")
     adr_files: list[tuple[int, Path]] = []
+    ignored_files: list[str] = []
 
     for md_file in adr_dir.glob("*.md"):
         m = adr_pattern.match(md_file.name)
         if m:
             adr_files.append((int(m.group(1)), md_file))
-        # Non-matching .md files are silently ignored (not ADRs)
+        else:
+            # Not imported and not counted as skipped; the CLI lists them by name
+            ignored_files.append(md_file.name)
 
     # Sort by ADR number to preserve original ordering
     adr_files.sort(key=lambda x: x[0])
@@ -359,6 +362,8 @@ def _import_adrs(
             skipped_reasons.append(f"{adr_path.name}: already in store")
 
     counts["_skipped_reasons"] = skipped_reasons
+    if ignored_files:
+        counts["_ignored_files"] = sorted(ignored_files)
     return counts
 
 
@@ -669,6 +674,14 @@ def import_cmd(
             typer.echo(f"  {adr_counts['skipped']} ADR(s) skipped")
             for reason in adr_counts.get("_skipped_reasons", []):
                 typer.echo(f"    - {reason}")
+            ignored_files = adr_counts.get("_ignored_files", [])
+            if ignored_files:
+                typer.echo(
+                    f"  {len(ignored_files)} .md file(s) not imported: ADR files must be named "
+                    "'<NNN>-title.md' (e.g. 0001-use-postgres.md)"
+                )
+                for name in ignored_files:
+                    typer.echo(f"    - {name}")
             if adr_counts["imported"] == 0 and adr_counts["skipped"] == 0:
                 typer.echo(
                     "  Warning: no ADRs imported. Files must be named '<NNN>-title.md' "
