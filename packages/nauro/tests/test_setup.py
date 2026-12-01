@@ -181,6 +181,68 @@ class TestMCPConfigDirectWrite:
         assert result.kind is JsonMcpKind.NOTHING_TO_REMOVE
         assert (repo / ".mcp.json").read_text() == original
 
+    def test_remove_does_not_lookup_nauro_command(self, tmp_path: Path, monkeypatch):
+        """Removing the nauro entry must not call _find_nauro_command."""
+        from nauro.cli.integrations import json_mcp
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        entry = {"command": "/fake/.venv/bin/nauro", "args": ["serve", "--stdio"]}
+        (repo / ".mcp.json").write_text(
+            json.dumps({"mcpServers": {"nauro": entry}}),
+            encoding="utf-8",
+        )
+
+        def _fail_if_called() -> str:
+            raise AssertionError("_find_nauro_command must not be called on remove")
+
+        monkeypatch.setattr(json_mcp, "_find_nauro_command", _fail_if_called)
+
+        result = _configure_mcp(repo, remove=True)
+
+        assert result.kind is JsonMcpKind.REMOVED
+        assert not (repo / ".mcp.json").exists()
+
+    def test_remove_without_entry_does_not_lookup_nauro_command(
+        self, tmp_path: Path, monkeypatch
+    ):
+        """Removing when no nauro entry exists must not call _find_nauro_command."""
+        from nauro.cli.integrations import json_mcp
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+
+        def _fail_if_called() -> str:
+            raise AssertionError("_find_nauro_command must not be called on remove")
+
+        monkeypatch.setattr(json_mcp, "_find_nauro_command", _fail_if_called)
+
+        result = _configure_mcp(repo, remove=True)
+
+        assert result.kind is JsonMcpKind.NOTHING_TO_REMOVE
+        assert not (repo / ".mcp.json").exists()
+
+    def test_add_looks_up_nauro_command(self, tmp_path: Path, monkeypatch):
+        """Adding the nauro entry still resolves the command via _find_nauro_command."""
+        from nauro.cli.integrations import json_mcp
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        calls: list[bool] = []
+
+        def _fake_find() -> str:
+            calls.append(True)
+            return "/usr/local/bin/nauro"
+
+        monkeypatch.setattr(json_mcp, "_find_nauro_command", _fake_find)
+
+        result = _configure_mcp(repo, remove=False)
+
+        assert result.kind is JsonMcpKind.WROTE
+        assert calls == [True]
+        config = json.loads((repo / ".mcp.json").read_text(encoding="utf-8"))
+        assert config["mcpServers"]["nauro"]["command"] == "/usr/local/bin/nauro"
+
     def test_remove_handles_malformed_mcp_json(self, tmp_path: Path):
         """Malformed `.mcp.json` surfaces a parse error instead of crashing."""
         repo = tmp_path / "repo"
