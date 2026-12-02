@@ -203,9 +203,7 @@ class TestMCPConfigDirectWrite:
         assert result.kind is JsonMcpKind.REMOVED
         assert not (repo / ".mcp.json").exists()
 
-    def test_remove_without_entry_does_not_lookup_nauro_command(
-        self, tmp_path: Path, monkeypatch
-    ):
+    def test_remove_without_entry_does_not_lookup_nauro_command(self, tmp_path: Path, monkeypatch):
         """Removing when no nauro entry exists must not call _find_nauro_command."""
         from nauro.cli.integrations import json_mcp
 
