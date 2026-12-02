@@ -21,6 +21,7 @@ from nauro.cli.integrations.claude_hooks import (
     HOOK_EVENT_NAME,
     HOOK_SUBCOMMAND,
     HOOK_TIMEOUT_SECONDS,
+    _nauro_hook_entry,
     materialize_hooks_claude_code,
 )
 from nauro.cli.integrations.codex_hooks import materialize_hooks_codex
@@ -1262,6 +1263,33 @@ def test_setup_all_remove_cleans_existing_hooks_without_with_hooks(tmp_path: Pat
 
     assert not _settings(repo).exists()
     assert not _codex_hooks(repo).exists()
+
+
+def test_setup_all_repairs_an_unquoted_hook_path(tmp_path: Path):
+    repo, _store = _make_project(tmp_path)
+    settings_path = repo / ".claude" / "settings.local.json"
+    settings_path.parent.mkdir()
+    broken = "/opt/my bin/nauro hook user-prompt-submit"
+    settings_path.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "UserPromptSubmit": [
+                        {"hooks": [{"type": "command", "command": broken, "timeout": 10}]}
+                    ]
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    setup_all_surfaces([repo], with_hooks=True)
+
+    settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    entries = _nauro_entries(settings)
+    assert len(entries) == 1
+    assert entries[0]["command"] == _nauro_hook_entry()["command"]
 
 
 def test_is_nauro_hook_matches_regardless_of_entrypoint_name():
