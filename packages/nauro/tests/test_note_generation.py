@@ -7,6 +7,16 @@ from nauro.store.registry import register_project_v2
 from nauro.store.repo_config import save_repo_config
 
 
+def test_note_refuses_a_rationale_that_is_only_spaces(tmp_path):
+    _pid, store = register_project_v2("Proj", [tmp_path / "repo"])
+
+    result = CliRunner().invoke(app, ["note", "Use Z", "--rationale", "   ", "--project", "Proj"])
+
+    assert result.exit_code == 1
+    assert result.stderr == "Rationale is empty.\n"
+    assert not (store / "decisions").exists()
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
