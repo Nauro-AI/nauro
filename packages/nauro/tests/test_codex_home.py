@@ -105,3 +105,82 @@ def test_default_codex_home(tmp_path, monkeypatch, override):
     if override is not None:
         monkeypatch.setenv("CODEX_HOME", override)
     assert codex_config_path() == Path.home() / ".codex" / "config.toml"
+
+
+def test_remove_codex_no_entry_when_projects_registered(codex_profile, tmp_path):
+    """--remove prints 'no entry to remove' when config is missing
+    but projects are registered."""
+    home, profile = codex_profile
+    repo = tmp_path / "registered-repo"
+    repo.mkdir()
+    register_project_v2("still-here", [repo])
+    assert not (profile / "config.toml").exists()
+    result = runner.invoke(app, ["setup", "codex", "--remove"])
+    assert result.exit_code == 0, result.output
+    assert f"no nauro entry to remove in {profile / 'config.toml'}" in result.output
+    assert "preserved" not in result.output
+    assert not (profile / "config.toml").exists()
+
+
+def test_remove_codex_no_nauro_key_when_projects_registered(codex_profile, tmp_path):
+    """--remove prints 'no entry to remove' when config exists but has no nauro entry."""
+    home, profile = codex_profile
+    repo = tmp_path / "registered-repo"
+    repo.mkdir()
+    register_project_v2("still-here", [repo])
+    config = profile / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("[other]\nfoo = 1\n", encoding="utf-8")
+    result = runner.invoke(app, ["setup", "codex", "--remove"])
+    assert result.exit_code == 0, result.output
+    assert f"no nauro entry to remove in {config}" in result.output
+    assert "preserved" not in result.output
+    assert config.read_text(encoding="utf-8") == "[other]\nfoo = 1\n"
+
+
+def test_remove_codex_invalid_toml_preserves_when_projects_registered(codex_profile, tmp_path):
+    """--remove preserves the broken file when projects are registered and TOML is invalid."""
+    home, profile = codex_profile
+    repo = tmp_path / "registered-repo"
+    repo.mkdir()
+    register_project_v2("still-here", [repo])
+    config = profile / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("{invalid toml content\n", encoding="utf-8")
+    result = runner.invoke(app, ["setup", "codex", "--remove"])
+    assert result.exit_code == 0, result.output
+    assert f"preserved nauro entry in {profile / 'config.toml'}" in result.output
+    assert config.read_text(encoding="utf-8") == "{invalid toml content\n"
+
+
+def test_remove_codex_symlink_preserves_when_projects_registered(codex_profile, tmp_path):
+    """--remove preserves the symlink when projects are registered."""
+    home, profile = codex_profile
+    repo = tmp_path / "registered-repo"
+    repo.mkdir()
+    register_project_v2("still-here", [repo])
+    config = profile / "config.toml"
+    target = tmp_path / "real_config.toml"
+    target.write_text("[other]\nfoo = 1\n", encoding="utf-8")
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.symlink_to(target)
+    result = runner.invoke(app, ["setup", "codex", "--remove"])
+    assert result.exit_code == 0, result.output
+    assert f"preserved nauro entry in {profile / 'config.toml'}" in result.output
+    assert target.read_text(encoding="utf-8") == "[other]\nfoo = 1\n"
+
+
+def test_remove_codex_nauro_entry_preserved_when_projects_registered(codex_profile, tmp_path):
+    """--remove preserves the nauro entry when projects are registered."""
+    home, profile = codex_profile
+    repo = tmp_path / "registered-repo"
+    repo.mkdir()
+    register_project_v2("still-here", [repo])
+    config = profile / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    original = '[mcp_servers.nauro]\ncommand = "nauro"\n'
+    config.write_text(original, encoding="utf-8")
+    result = runner.invoke(app, ["setup", "codex", "--remove"])
+    assert result.exit_code == 0, result.output
+    assert "preserved" in result.output
+    assert config.read_text(encoding="utf-8") == original

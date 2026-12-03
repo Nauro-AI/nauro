@@ -26,6 +26,25 @@ def codex_config_path() -> Path:
     return codex_home() / "config.toml"
 
 
+def codex_has_nauro_entry(config_path: Path | None = None) -> bool:
+    """Return True when the config file parses and contains [mcp_servers.nauro],
+    or when the file exists but cannot be parsed (we must preserve it).
+    Returns False only when the file is missing or parses cleanly without a nauro entry.
+    """
+    path = config_path or codex_config_path()
+    if find_file_symlink(path) is not None:
+        return True
+    try:
+        config = tomlkit.parse(path.read_bytes().decode("utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (OSError, UnicodeDecodeError, TOMLParseError):
+        # File exists but is unreadable - must preserve it.
+        return True
+    servers = config.get("mcp_servers")
+    return isinstance(servers, dict) and "nauro" in servers
+
+
 @dataclass(frozen=True)
 class _CodexNauroEntry:
     """Typed view of the ``[mcp_servers.nauro]`` keys Nauro reads: ``command`` and ``args``
