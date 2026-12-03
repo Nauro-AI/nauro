@@ -19,6 +19,7 @@ from nauro.store.snapshot import list_snapshots, load_snapshot
 
 
 def log(
+    ctx: typer.Context,
     limit: int = typer.Option(10, "--limit", "-n", help="Number of snapshots to show."),
     full: bool = typer.Option(
         False,
@@ -56,6 +57,10 @@ def log(
     _project_name, store_path = resolve_target_project(project)
 
     if decisions:
+        if full:
+            typer.echo("Warning: --full does not apply with --decisions; ignored.", err=True)
+        if _passed_on_command_line(ctx, "limit"):
+            typer.echo("Warning: --limit does not apply with --decisions; ignored.", err=True)
         captured = render_installed(store_path, _generation_decisions)
         if captured is None:
             all_decs, decision_failures = scan_decisions(FilesystemStore(store_path))
@@ -69,6 +74,9 @@ def log(
         else:
             _show_decisions(all_decs, show_all=all_decisions)
         return
+
+    if all_decisions:
+        typer.echo("Warning: --all applies only with --decisions; ignored.", err=True)
 
     require_legacy_snapshots(store_path)
     snapshots = list_snapshots(store_path)
@@ -90,6 +98,15 @@ def log(
         _show_full(store_path, shown)
     else:
         _show_summary(store_path, shown)
+
+
+def _passed_on_command_line(ctx: typer.Context, name: str) -> bool:
+    """Whether ``name`` was given on the command line rather than defaulted.
+
+    Compared by name: typer vendors click, so its ParameterSource is not click's.
+    """
+    source = ctx.get_parameter_source(name)
+    return source is not None and source.name == "COMMANDLINE"
 
 
 def _generation_decisions(store: Store) -> list[Decision]:
