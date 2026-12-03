@@ -317,3 +317,63 @@ def test_note_question_over_max_title_length_succeeds(tmp_path: Path, monkeypatc
     assert result.exit_code == 0, result.output
     assert "Question added" in result.output
     assert long_question in (store / "open-questions.md").read_text(encoding="utf-8")
+
+
+def test_note_rejects_newline_in_decision(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    decisions_before = sorted((store / "decisions").glob("*.md"))
+    result = runner.invoke(app, ["note", "First line\nSecond line"])
+
+    assert result.exit_code == 1
+    assert "Note text must be a single line; put details in --rationale." in result.output
+    assert sorted((store / "decisions").glob("*.md")) == decisions_before
+
+
+def test_note_rejects_newline_in_question(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    questions_path = store / "open-questions.md"
+    questions_before = questions_path.read_text(encoding="utf-8")
+    result = runner.invoke(app, ["note", "-q", "Question?\nMore detail"])
+
+    assert result.exit_code == 1
+    assert "Note text must be a single line; put details in --rationale." in result.output
+    assert questions_path.read_text(encoding="utf-8") == questions_before
+
+
+def test_note_rejects_crlf_in_decision(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    decisions_before = sorted((store / "decisions").glob("*.md"))
+    result = runner.invoke(app, ["note", "First line\r\nSecond line"])
+
+    assert result.exit_code == 1
+    assert "Note text must be a single line; put details in --rationale." in result.output
+    assert sorted((store / "decisions").glob("*.md")) == decisions_before
+
+
+def test_note_accepts_single_line_decision_and_question(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    dec_res = runner.invoke(app, ["note", "Single-line decision"])
+    q_res = runner.invoke(app, ["note", "-q", "Single-line question?"])
+
+    assert dec_res.exit_code == 0, dec_res.output
+    assert q_res.exit_code == 0, q_res.output

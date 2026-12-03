@@ -72,6 +72,13 @@ def note(
         typer.echo("Note text cannot be empty.", err=True)
         raise typer.Exit(1)
 
+    if "\n" in text or "\r" in text:
+        typer.echo(
+            "Note text must be a single line; put details in --rationale.",
+            err=True,
+        )
+        raise typer.Exit(1)
+
     is_question = question or (text.rstrip().endswith("?") and not decision)
     if not is_question and len(text) > MAX_TITLE_LENGTH:
         typer.echo(
