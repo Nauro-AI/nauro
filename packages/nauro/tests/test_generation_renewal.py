@@ -25,7 +25,7 @@ def automatic(account, monkeypatch):
     account.calls.clear()
 
     def run(request, timeout):
-        assert 0 < timeout <= renewal.RENEWAL_TIMEOUT_SECONDS
+        assert 0 < timeout <= renewal.RENEWAL_TIMEOUT_SECONDS + 1e-9
         with account.client() as client:
             renewal.renew_requested_credentials(request, client)
 
@@ -471,3 +471,15 @@ def test_watchdog_refuses_a_late_send_even_before_its_timer_fires(automatic):
         renewal.renew_requested_credentials(request, client, watchdog)
     assert automatic.connection.store().read() == before
     assert automatic.calls == []
+
+
+def test_remaining_within_tolerance_at_power_of_two_boundary(monkeypatch):
+    # On Windows, coarse monotonic ticks can return the same timestamp twice;
+    # near a power-of-two boundary (e.g. 1023.9), (t + 8.0) - t rounds up above
+    # RENEWAL_TIMEOUT_SECONDS in IEEE-754 float arithmetic.
+    boundary_tick = 1023.9
+    timeout = renewal.RENEWAL_TIMEOUT_SECONDS
+    assert (boundary_tick + timeout) - boundary_tick > timeout
+    monkeypatch.setattr(renewal.time, "monotonic", lambda: boundary_tick)
+    deadline = renewal.renewal_deadline()
+    assert 0 < renewal._remaining(deadline) <= timeout + 1e-9
