@@ -8,7 +8,11 @@ from pathlib import Path
 from nauro.cli.integrations.agents import materialize_agents, materialize_agents_cursor_for_repo
 from nauro.cli.integrations.claude_hooks import materialize_hooks_claude_code
 from nauro.cli.integrations.claude_user_config import _prune_redundant_user_scope_mcp
-from nauro.cli.integrations.codex_config import _configure_codex, codex_config_path
+from nauro.cli.integrations.codex_config import (
+    _configure_codex,
+    codex_config_path,
+    codex_has_nauro_entry,
+)
 from nauro.cli.integrations.codex_hooks import _nearest_codex_hooks_repo, materialize_hooks_codex
 from nauro.cli.integrations.cursor import configure_cursor, cursor_configuration_found
 from nauro.cli.integrations.json_mcp import _configure_mcp
@@ -30,6 +34,8 @@ from nauro.setup.outcomes import (
     AgentsMdOutcome,
     ArtifactOutcome,
     BridgeOutcome,
+    CodexConfigKind,
+    CodexConfigOutcome,
     CursorSkippedOutcome,
     JsonMcpKind,
     JsonMcpOutcome,
@@ -176,23 +182,30 @@ def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     # last project goes through 'nauro setup all --remove'.
     registered = _registered_project_keys() if remove else set()
     if registered is None or registered:
-        registered_count = len(registered) if registered is not None else 0
         config_path = codex_config_path()
-        count_phrase = (
-            "1 nauro project" if registered_count == 1 else f"{registered_count} nauro projects"
-        )
-        evidence = (
-            f"{count_phrase} registered"
-            if registered is not None
-            else "registry evidence is unreadable"
-        )
-        outcomes.append(
-            RawLine(
-                f"Codex: preserved nauro entry in {config_path} ({evidence}; "
-                "run 'nauro setup all --remove' on the last project to clear this "
-                "user-global entry)"
+        # When the config file doesn't exist or parses cleanly with no nauro entry,
+        # delegate to _configure_codex which returns NOTHING_TO_REMOVE.
+        # Otherwise (symlink, parse error, or nauro entry present) preserve the entry.
+        if not codex_has_nauro_entry(config_path):
+            # File missing or parses without nauro - safe to report nothing to remove.
+            outcomes.append(CodexConfigOutcome(CodexConfigKind.NOTHING_TO_REMOVE, config_path))
+        else:
+            registered_count = len(registered) if registered is not None else 0
+            count_phrase = (
+                "1 nauro project" if registered_count == 1 else f"{registered_count} nauro projects"
             )
-        )
+            evidence = (
+                f"{count_phrase} registered"
+                if registered is not None
+                else "registry evidence is unreadable"
+            )
+            outcomes.append(
+                RawLine(
+                    f"Codex: preserved nauro entry in {config_path} ({evidence}; "
+                    "run 'nauro setup all --remove' on the last project to clear this "
+                    "user-global entry)"
+                )
+            )
     else:
         outcomes.append(_configure_codex(remove=remove))
 
