@@ -148,7 +148,7 @@ def regen_agents_md_fail_soft(project_id: str, store_path: Path) -> None:
     warn_then_regen(project_id, store_path, warn=_echo_err, fail_soft=True)
 
 
-def _available_project_names() -> list[str]:
+def available_project_names() -> list[str]:
     """Return the sorted project names, the empty string subtracted so a nameless entry
     cannot leak a blank token into listings.
     """
@@ -192,7 +192,7 @@ def _resolve_project_flag(project_flag: str) -> tuple[str, Path]:
             if store_path is not None:
                 return entry.get("name") or project_flag, store_path
 
-    available = _available_project_names()
+    available = available_project_names()
     lines = [f"Unknown project '{project_flag}'."]
     if available:
         lines.append(f"Available projects: {', '.join(available)}")
@@ -221,7 +221,7 @@ def resolve_target_project(project_flag: str | None) -> tuple[str, Path]:
         return resolution.display_name, resolution.store_path
 
     # 3 — error
-    available = _available_project_names()
+    available = available_project_names()
     lines = ["No project found for current directory."]
 
     suggestion = suggest_project_for_path(cwd)
