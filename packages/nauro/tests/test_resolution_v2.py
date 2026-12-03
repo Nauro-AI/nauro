@@ -1228,7 +1228,7 @@ def _write_registry(tmp_path, schema_version: int, projects: dict) -> None:
 
 def test_available_project_names_excludes_blank(tmp_path, monkeypatch):
     """An entry missing its ``name`` field must not leak into the listing."""
-    from nauro.cli.utils import _available_project_names
+    from nauro.cli.utils import available_project_names
 
     _write_registry(
         tmp_path,
@@ -1241,7 +1241,7 @@ def test_available_project_names_excludes_blank(tmp_path, monkeypatch):
     )
     monkeypatch.chdir(tmp_path)
 
-    names = _available_project_names()
+    names = available_project_names()
     assert "" not in names
     assert names == ["alpha"]
 

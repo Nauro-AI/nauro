@@ -869,6 +869,66 @@ def test_status_no_project_shows_friendly_message(tmp_path, monkeypatch):
     assert "No project found. Run 'nauro init <name>' to get started." in result.output
 
 
+def test_status_outside_a_project_lists_projects_without_init_line(tmp_path, monkeypatch):
+    """#819: with a project registered, the resolver's lines are the whole message."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _setup_project(tmp_path, monkeypatch, repos=[repo])
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 1
+    assert "Available projects: testproj" in result.output
+    assert "to get started" not in result.output
+
+
+def test_status_in_a_directory_named_like_a_project_shows_only_the_hint(tmp_path, monkeypatch):
+    """#819: the name hint's `init --add-repo` is not followed by a second init command."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _setup_project(tmp_path, monkeypatch, repos=[repo])
+    named = tmp_path / "testproj"
+    named.mkdir()
+    monkeypatch.chdir(named)
+
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 1
+    assert "Hint: project 'testproj' exists but this path is not registered." in result.output
+    assert "to get started" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("dirname", "first_hint"),
+    [
+        ("elsewhere", "Available projects: testproj"),
+        ("testproj", "Hint: project 'testproj' exists but this path is not registered."),
+    ],
+)
+def test_status_json_outside_a_project_keeps_the_envelope(
+    tmp_path, monkeypatch, dirname, first_hint
+):
+    """#819: --json prints the same no_project envelope, with the resolver's guidance."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _setup_project(tmp_path, monkeypatch, repos=[repo])
+    cwd = tmp_path / dirname
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+    result = runner.invoke(app, ["status", "--json"])
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload == {
+        "status": "error",
+        "error": {"reason": "no_project", "guidance": payload["error"]["guidance"]},
+    }
+    guidance = payload["error"]["guidance"]
+    assert guidance.splitlines()[:2] == ["No project found for current directory.", first_hint]
+    assert "to get started" not in result.stderr
+
+
 def test_status_unknown_project_does_not_show_no_project_message(tmp_path, monkeypatch):
     _setup_project(tmp_path, monkeypatch)
 
