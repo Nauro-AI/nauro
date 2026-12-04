@@ -1159,6 +1159,24 @@ def test_import_adr_cp1252_still_imports_and_names_the_file(tmp_path: Path, monk
     assert result.exit_code == 0, result.output
     assert "1 ADR(s) imported" in result.output
     assert "- 0001-cafe.md: not valid UTF-8, some characters were replaced" in result.output
+    lines = result.output.splitlines()
+    replaced = lines.index("    - 0001-cafe.md: not valid UTF-8, some characters were replaced")
+    assert lines[replaced - 1] == "  1 ADR(s) imported"
+    assert replaced < lines.index("  0 ADR(s) skipped")
+
+
+def test_import_adr_replaced_note_stays_above_the_ignored_files_list(tmp_path: Path, monkeypatch):
+    """With another .md file ignored, the replaced-characters note is not part of that list."""
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-cafe.md").write_bytes(b"# 1. Use a caf\xe9 queue\n\n## Decision\n\nYes.\n")
+    (adr_dir / "README.md").write_text("# Notes\n", encoding="utf-8")
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    replaced = lines.index("    - 0001-cafe.md: not valid UTF-8, some characters were replaced")
+    assert replaced < next(i for i, line in enumerate(lines) if "not imported" in line)
+    assert lines.index("    - README.md") > replaced
 
 
 def test_import_adr_utf16_is_skipped_with_encoding_reason(tmp_path: Path, monkeypatch):
