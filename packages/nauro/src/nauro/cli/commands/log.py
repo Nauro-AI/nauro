@@ -56,11 +56,9 @@ def log(
 
     _project_name, store_path = resolve_target_project(project)
 
+    _warn_ignored_options(ctx, decisions=decisions, full=full, all_decisions=all_decisions)
+
     if decisions:
-        if full:
-            typer.echo("Warning: --full does not apply with --decisions; ignored.", err=True)
-        if _passed_on_command_line(ctx, "limit"):
-            typer.echo("Warning: --limit does not apply with --decisions; ignored.", err=True)
         captured = render_installed(store_path, _generation_decisions)
         if captured is None:
             all_decs, decision_failures = scan_decisions(FilesystemStore(store_path))
@@ -74,9 +72,6 @@ def log(
         else:
             _show_decisions(all_decs, show_all=all_decisions)
         return
-
-    if all_decisions:
-        typer.echo("Warning: --all applies only with --decisions; ignored.", err=True)
 
     require_legacy_snapshots(store_path)
     snapshots = list_snapshots(store_path)
@@ -98,6 +93,19 @@ def log(
         _show_full(store_path, shown)
     else:
         _show_summary(store_path, shown)
+
+
+def _warn_ignored_options(
+    ctx: typer.Context, *, decisions: bool, full: bool, all_decisions: bool
+) -> None:
+    """Warn on stderr about an option that does not apply to the listing asked for."""
+    if decisions:
+        if full:
+            typer.echo("Warning: --full does not apply with --decisions; ignored.", err=True)
+        if _passed_on_command_line(ctx, "limit"):
+            typer.echo("Warning: --limit does not apply with --decisions; ignored.", err=True)
+    elif all_decisions:
+        typer.echo("Warning: --all applies only with --decisions; ignored.", err=True)
 
 
 def _passed_on_command_line(ctx: typer.Context, name: str) -> bool:
