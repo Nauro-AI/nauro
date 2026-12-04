@@ -79,11 +79,7 @@ def test_note_refuses_replica_evidence_without_mutation(
     )
     result = CliRunner().invoke(app, ["note", *arguments, *options])
     assert result.exit_code == 1, result.output
-    expected = (
-        f"Unknown project '{project}'.\nAvailable projects: Replica\n"
-        if selection == "id"
-        else "Error: nauro note is unavailable for generation replicas.\n"
-    )
+    expected = "Error: nauro note is unavailable for generation replicas.\n"
     assert result.stderr == expected
     assert (snapshot(store), snapshot(repo)) == before
 
