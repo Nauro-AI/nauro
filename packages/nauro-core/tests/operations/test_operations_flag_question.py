@@ -600,3 +600,12 @@ def test_both_question_and_resolved_by_rejects() -> None:
     assert result.error is not None
     # Neither action ran — no append, no resolve.
     assert store.read_file(OPEN_QUESTIONS_MD) == before
+
+
+def test_question_with_line_break_rejects() -> None:
+    store = InMemoryStore(files={OPEN_QUESTIONS_MD: OPEN_QUESTIONS_DEFAULT_BODY})
+    before = store.read_file(OPEN_QUESTIONS_MD)
+    result = flag_question(store, question="Line 1\n- [Q77] injected")
+    assert result.status == "rejected"
+    assert result.error is not None
+    assert store.read_file(OPEN_QUESTIONS_MD) == before
