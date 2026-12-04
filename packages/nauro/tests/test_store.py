@@ -78,7 +78,7 @@ def test_scaffold_stack_has_example(scaffolded_store: Path):
 def test_scaffold_creates_first_decision(scaffolded_store: Path):
     first = scaffolded_store / "decisions" / "001-initial-setup.md"
     assert first.exists()
-    content = first.read_text()
+    content = first.read_text(encoding="utf-8")
     # Well-formed v2 YAML frontmatter.
     assert content.startswith("---\n"), "First decision must start with YAML frontmatter"
     fm_end = content.index("\n---\n", 4)
@@ -94,7 +94,7 @@ def test_scaffolded_first_decision_parses_as_v2(scaffolded_store: Path):
     from nauro_core.decision_model import parse_decision
 
     first = scaffolded_store / "decisions" / "001-initial-setup.md"
-    d = parse_decision(first.read_text(), first.name)
+    d = parse_decision(first.read_text(encoding="utf-8"), first.name)
     assert d.num == 1
     assert d.title == "Initial project setup"
     assert d.confidence.value == "high"
@@ -108,7 +108,7 @@ def test_scaffolded_first_decision_parses_as_v2(scaffolded_store: Path):
 def test_decision_first(scaffolded_store: Path):
     path = append_decision(scaffolded_store, "Use Postgres")
     assert path.name == "002-use-postgres.md"  # 001 is initial-setup
-    content = path.read_text()
+    content = path.read_text(encoding="utf-8")
     assert "# 002 \u2014 Use Postgres" in content
     assert "confidence: medium" in content
 
@@ -164,7 +164,7 @@ def test_decision_with_extended_fields(scaffolded_store: Path):
 def test_decision_minimal_fields(scaffolded_store: Path):
     """Decision with only required fields works."""
     path = append_decision(scaffolded_store, "Simple decision")
-    content = path.read_text()
+    content = path.read_text(encoding="utf-8")
     assert "# 002 \u2014 Simple decision" in content
     assert "confidence: medium" in content
     assert "date:" in content

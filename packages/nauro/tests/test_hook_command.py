@@ -49,7 +49,7 @@ def _write_decision(
     )
     content = format_decision(decision)
     slug = title.lower().replace(" ", "-")[:40]
-    (store_path / "decisions" / f"{num:03d}-{slug}.md").write_text(content)
+    (store_path / "decisions" / f"{num:03d}-{slug}.md").write_text(content, encoding="utf-8")
 
 
 # BM25 IDF — and therefore the relevance-floor score — scales with corpus

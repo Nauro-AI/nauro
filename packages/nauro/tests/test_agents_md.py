@@ -356,7 +356,7 @@ def test_sync_agents_md_carries_l0_question_omission_trailer(tmp_path: Path, mon
     result = runner.invoke(app, ["sync"])
     assert result.exit_code == 0
 
-    content = (repo / "AGENTS.md").read_text()
+    content = (repo / "AGENTS.md").read_text(encoding="utf-8")
     assert "Genuine question 1?" in content
     assert "Genuine question 3?" in content
     assert "Genuine question 4?" not in content

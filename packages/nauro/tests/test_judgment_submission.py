@@ -412,7 +412,7 @@ def test_submission_coordinator_has_no_production_caller():
     for path in root.rglob("*.py"):
         if path == Path(submission.__file__):
             continue
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == "nauro.sync.judgment_submission":
                 callers.append(path.relative_to(root).as_posix())

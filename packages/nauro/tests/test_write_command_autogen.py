@@ -138,7 +138,7 @@ class TestProposeDecisionHappyPaths:
         assert envelope["operation"] == "update"
 
         # The target's title survives the rationale append; the rationale grows.
-        body = (store_path / "decisions" / f"{postgres_stem}.md").read_text()
+        body = (store_path / "decisions" / f"{postgres_stem}.md").read_text(encoding="utf-8")
         assert f"— {original_title}" in body
         assert "managed-extensions clause" in body
         assert "version: 2" in body
@@ -383,7 +383,9 @@ def _seed_resolvable(store_path: Path) -> None:
     (store_path / "open-questions.md").write_text("# Open Questions\n\n- [Q1] needs a decision\n")
     decisions = store_path / "decisions"
     decisions.mkdir(exist_ok=True)
-    (decisions / "042-some-decision.md").write_text(active_decision_markdown(42, "Some decision"))
+    (decisions / "042-some-decision.md").write_text(
+        active_decision_markdown(42, "Some decision"), encoding="utf-8"
+    )
 
 
 class TestFlagQuestionArgumentShapes:

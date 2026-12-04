@@ -108,7 +108,9 @@ def _seed_resolvable(store_path, q_id: str = "Q1") -> None:
     )
     decisions = store_path / "decisions"
     decisions.mkdir(exist_ok=True)
-    (decisions / "042-some-decision.md").write_text(active_decision_markdown(42, "Some decision"))
+    (decisions / "042-some-decision.md").write_text(
+        active_decision_markdown(42, "Some decision"), encoding="utf-8"
+    )
 
 
 def test_resolve_ok_matches_across_tool_and_cli(seeded_repo):

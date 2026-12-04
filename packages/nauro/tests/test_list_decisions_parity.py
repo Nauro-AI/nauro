@@ -149,7 +149,7 @@ def test_exclude_none_strips_unset_type_across_surfaces(tmp_path, monkeypatch):
             rationale="Seeded with decision_type unset to lock the exclude_none surface contract.",
         )
     )
-    (decisions_dir / "001-decision-without-a-type.md").write_text(body)
+    (decisions_dir / "001-decision-without-a-type.md").write_text(body, encoding="utf-8")
     monkeypatch.chdir(repo)
 
     tool = _tool_envelope(store_path)
