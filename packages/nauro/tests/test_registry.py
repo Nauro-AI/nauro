@@ -203,6 +203,48 @@ def test_init_cli_add_repo_to_existing(tmp_path, monkeypatch):
     assert pid in raw["projects"]
 
 
+def test_init_cli_add_repo_already_associated(tmp_path):
+    """Repeating --add-repo prints Repo already associated without duplicating the path."""
+    repo1 = tmp_path / "repo1"
+    repo1.mkdir()
+    first = runner.invoke(app, ["init", "proj", "--add-repo", str(repo1)])
+    assert first.exit_code == 0
+    assert "Initialized project 'proj'" in first.output
+    assert str(repo1.resolve()) in first.output
+
+    second = runner.invoke(app, ["init", "proj", "--add-repo", str(repo1)])
+    assert second.exit_code == 0
+    assert "Updated project 'proj'" in second.output
+    assert f"Repo already associated: {repo1.resolve()}" in second.output
+    assert "Added repo" not in second.output
+
+    _, entry = _v2_entry_for_name("proj")
+    assert entry["repo_paths"].count(str(repo1.resolve())) == 1
+
+
+def test_init_cli_add_repo_mixed_existing_and_new(tmp_path):
+    """Mixed --add-repo prints distinct lines for existing and new repositories."""
+    repo1 = tmp_path / "repo1"
+    repo2 = tmp_path / "repo2"
+    repo1.mkdir()
+    repo2.mkdir()
+    first = runner.invoke(app, ["init", "proj", "--add-repo", str(repo1)])
+    assert first.exit_code == 0
+
+    second = runner.invoke(
+        app,
+        ["init", "proj", "--add-repo", str(repo1), "--add-repo", str(repo2)],
+    )
+    assert second.exit_code == 0
+    assert f"Repo already associated: {repo1.resolve()}" in second.output
+    assert f"Added repo: {repo2.resolve()}" in second.output
+
+    _, entry = _v2_entry_for_name("proj")
+    paths = entry["repo_paths"]
+    assert paths.count(str(repo1.resolve())) == 1
+    assert paths.count(str(repo2.resolve())) == 1
+
+
 def test_init_add_repo_to_existing_writes_per_repo_config(tmp_path, monkeypatch):
     """Regression: `--add-repo` against same-name project must write `.nauro/config.json`.
 
