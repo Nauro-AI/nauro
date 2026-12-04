@@ -15,6 +15,7 @@ more repo paths. It is rejected for a cloud-scoped project: use
 
 from __future__ import annotations
 
+import shlex
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -84,16 +85,21 @@ def _check_config_overwrite(
         return
     if force:
         return
+    option_lines = [
+        "  - Re-run with --force to replace the existing config.",
+        "  - cd into a different directory and re-run nauro init.",
+    ]
+    if existing_name != expected_name:
+        option_lines.append(
+            f"  - If you meant to associate this repo with {existing_name!r},\n"
+            f"    run: nauro init {existing_name!r} --add-repo {rp.resolve()}"
+        )
     typer.echo(
         f"Refusing to overwrite existing .nauro/config.json in {rp.resolve()}\n"
         f"  Existing: {existing_name!r} (id: {existing_id})\n"
         f"  New:      {expected_name!r}\n"
         "\n"
-        "Options:\n"
-        "  - Re-run with --force to replace the existing config.\n"
-        "  - cd into a different directory and re-run nauro init.\n"
-        f"  - If you meant to associate this repo with {existing_name!r},\n"
-        f"    run: nauro init {existing_name!r} --add-repo {rp.resolve()}",
+        "Options:\n" + "\n".join(option_lines),
         err=True,
     )
     raise typer.Exit(code=1)
@@ -145,7 +151,7 @@ def _warn_if_name_taken(name: str, new_pid: str, pre_existing: list) -> None:
     )
     typer.echo(
         f"  To put this repo under the existing project instead, run "
-        f"'nauro projects rm {new_pid}' then 'nauro init {name} --add-repo .'.",
+        f"'nauro projects rm {new_pid}' then 'nauro init {shlex.quote(name)} --add-repo . --force'.",
         err=True,
     )
 

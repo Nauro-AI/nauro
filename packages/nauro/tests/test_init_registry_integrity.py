@@ -470,3 +470,93 @@ def test_init_repeated_add_repo_valid_then_invalid_is_atomic(
     else:
         assert matches == []
         assert not (tmp_path / "projects").exists()
+
+
+def test_init_same_name_note_contains_force_command(tmp_path, monkeypatch):
+    """The note after a duplicate init must contain the working --force command."""
+    repo_a = tmp_path / "a"
+    repo_b = tmp_path / "b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+
+    monkeypatch.chdir(repo_a)
+    assert runner.invoke(app, ["init", "my-proj"]).exit_code == 0
+
+    monkeypatch.chdir(repo_b)
+    second = runner.invoke(app, ["init", "my-proj"])
+    assert second.exit_code == 0, second.output
+    assert "nauro init my-proj --add-repo . --force" in second.output
+
+
+def test_init_same_name_note_quotes_name_with_spaces(tmp_path, monkeypatch):
+    """A name with spaces must be quoted in the note's command."""
+    repo_a = tmp_path / "a"
+    repo_b = tmp_path / "b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+
+    monkeypatch.chdir(repo_a)
+    assert runner.invoke(app, ["init", "my proj"]).exit_code == 0
+
+    monkeypatch.chdir(repo_b)
+    second = runner.invoke(app, ["init", "my proj"])
+    assert second.exit_code == 0, second.output
+    assert "nauro init 'my proj' --add-repo . --force" in second.output
+
+
+def test_init_note_commands_succeed_with_force(tmp_path, monkeypatch):
+    """Running the two commands from the note must succeed and re-attach the repo."""
+    repo_a = tmp_path / "a"
+    repo_b = tmp_path / "b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+
+    monkeypatch.chdir(repo_a)
+    assert runner.invoke(app, ["init", "shared"]).exit_code == 0
+    (pid_a, _entry) = find_projects_by_name_v2("shared")[0]
+
+    monkeypatch.chdir(repo_b)
+    assert runner.invoke(app, ["init", "shared"]).exit_code == 0
+    matches = find_projects_by_name_v2("shared")
+    assert len(matches) == 2
+    pid_b = [pid for pid, _ in matches if pid != pid_a][0]
+
+    removed = runner.invoke(app, ["projects", "rm", pid_b, "--yes"])
+    assert removed.exit_code == 0, removed.output
+
+    rejoined = runner.invoke(app, ["init", "shared", "--add-repo", ".", "--force"])
+    assert rejoined.exit_code == 0, rejoined.output
+    config = json.loads((repo_b / ".nauro" / "config.json").read_text())
+    assert config["id"] == pid_a
+
+
+def test_init_add_repo_refusal_hides_associate_option_for_same_name(tmp_path, monkeypatch):
+    """Same-name refusal must not show 'If you meant to associate', different-name must."""
+    repo_a = tmp_path / "a"
+    repo_b = tmp_path / "b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+
+    monkeypatch.chdir(repo_a)
+    assert runner.invoke(app, ["init", "my-proj"]).exit_code == 0
+    (pid_a, _entry) = find_projects_by_name_v2("my-proj")[0]
+
+    monkeypatch.chdir(repo_b)
+    assert runner.invoke(app, ["init", "my-proj"]).exit_code == 0
+    matches = find_projects_by_name_v2("my-proj")
+    assert len(matches) == 2
+    pid_b = [pid for pid, _ in matches if pid != pid_a][0]
+
+    # Remove the duplicate, so only one my-proj is left — but repo B's
+    # config still names the removed project.
+    removed = runner.invoke(app, ["projects", "rm", pid_b, "--yes"])
+    assert removed.exit_code == 0, removed.output
+
+    same = runner.invoke(app, ["init", "my-proj", "--add-repo", "."])
+    assert same.exit_code == 1, same.output
+    assert "If you meant to associate" not in same.output
+    assert "Re-run with --force" in same.output
+
+    different = runner.invoke(app, ["init", "other", "--add-repo", "."])
+    assert different.exit_code == 1, different.output
+    assert "If you meant to associate" in different.output
