@@ -283,7 +283,9 @@ def test_degraded_push_reaches_the_flag_question_resolve_envelope(
     )
     decisions = adapter_store / "decisions"
     decisions.mkdir(exist_ok=True)
-    (decisions / "042-caching.md").write_text(active_decision_markdown(42, "Caching"))
+    (decisions / "042-caching.md").write_text(
+        active_decision_markdown(42, "Caching"), encoding="utf-8"
+    )
 
     def _boom(_store_path: Path) -> None:
         raise RuntimeError("S3 credentials expired")

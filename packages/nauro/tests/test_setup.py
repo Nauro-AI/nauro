@@ -317,12 +317,12 @@ class TestLegacyCleanup:
         content = (
             f"# My Project\n\nKeep this.\n\n{NAURO_BLOCK_START}\nold block\n{NAURO_BLOCK_END}\n"
         )
-        (repos[0] / "CLAUDE.md").write_text(content)
+        (repos[0] / "CLAUDE.md").write_text(content, encoding="utf-8")
 
         result = runner.invoke(app, ["setup", "claude-code", "--project", "testproj"])
         assert result.exit_code == 0
 
-        cleaned = (repos[0] / "CLAUDE.md").read_text()
+        cleaned = (repos[0] / "CLAUDE.md").read_text(encoding="utf-8")
         assert NAURO_BLOCK_START not in cleaned
         assert "# My Project" in cleaned
         assert "Keep this." in cleaned
@@ -333,11 +333,11 @@ class TestLegacyCleanup:
         bridge is written in its place (the file is absent between the two steps)."""
         repos = _setup_project(tmp_path, monkeypatch)
         content = f"{NAURO_BLOCK_START}\nold block\n{NAURO_BLOCK_END}\n"
-        (repos[0] / "CLAUDE.md").write_text(content)
+        (repos[0] / "CLAUDE.md").write_text(content, encoding="utf-8")
 
         result = runner.invoke(app, ["setup", "claude-code", "--project", "testproj"])
         assert result.exit_code == 0
-        assert NAURO_BLOCK_START not in (repos[0] / "CLAUDE.md").read_text()
+        assert NAURO_BLOCK_START not in (repos[0] / "CLAUDE.md").read_text(encoding="utf-8")
         assert detect_bridge_state(repos[0]) is _BridgeState.OWNED
 
 

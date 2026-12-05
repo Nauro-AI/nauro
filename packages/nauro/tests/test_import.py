@@ -1458,7 +1458,7 @@ def test_import_memory_bank_with_utf8_bom(scaffolded_store: Path, tmp_path: Path
     assert len(decisions) == 3
     from nauro_core.decision_model import parse_decision
 
-    titles = [parse_decision(p.read_text(), p.name).title for p in decisions[1:]]
+    titles = [parse_decision(p.read_text(encoding="utf-8"), p.name).title for p in decisions[1:]]
     assert titles == ["Use SQLite", "Use Click"]
 
 
@@ -1475,7 +1475,7 @@ def test_import_adr_with_utf8_bom(scaffolded_store: Path, tmp_path: Path):
     assert counts["imported"] == 1
     assert counts["skipped"] == 0
     decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
-    imported = decisions[1].read_text()
+    imported = decisions[1].read_text(encoding="utf-8")
     from nauro_core.decision_model import parse_decision
 
     assert parse_decision(imported, decisions[1].name).title == "Use Postgres"

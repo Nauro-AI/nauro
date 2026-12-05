@@ -135,7 +135,7 @@ def seed_decisions_into(store_path: Path, *decisions: Decision) -> None:
     decisions_dir.mkdir(parents=True, exist_ok=True)
     for d in decisions:
         slug = d.title.lower().replace(" ", "-")
-        (decisions_dir / f"{d.num:03d}-{slug}.md").write_text(format_decision(d))
+        (decisions_dir / f"{d.num:03d}-{slug}.md").write_text(format_decision(d), encoding="utf-8")
 
 
 def active_decision_markdown(num: int, title: str) -> str:

@@ -49,7 +49,9 @@ def seeded_repo(tmp_path, monkeypatch):
     store_path = result.store_path
     (store_path / "project.md").write_text("# Project\n\nGoal: ship the thing.\n")
     (store_path / "state_current.md").write_text("# Current State\n\n- Shipped Postgres adoption\n")
-    (store_path / "stack.md").write_text("# Stack\n- **Python 3.11** — primary language\n")
+    (store_path / "stack.md").write_text(
+        "# Stack\n- **Python 3.11** — primary language\n", encoding="utf-8"
+    )
     (store_path / "open-questions.md").write_text("# Open Questions\n- [Q1] Should we add Redis?\n")
     seed_decisions_into(
         store_path,
@@ -229,7 +231,7 @@ def _seed_baseline_store(store_path: Path) -> None:
             )
         )
         slug = title.lower().replace(" ", "-")
-        (store_path / "decisions" / f"{num:03d}-{slug}.md").write_text(body)
+        (store_path / "decisions" / f"{num:03d}-{slug}.md").write_text(body, encoding="utf-8")
 
 
 def test_l0_content_matches_main_byte_for_byte(tmp_path):
