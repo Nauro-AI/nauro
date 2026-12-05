@@ -35,6 +35,7 @@ from nauro.constants import (
 from nauro.store.registry import (
     add_repo_v2,
     find_projects_by_name_v2,
+    get_repo_paths,
     register_project_v2,
     resolve_v2_from_path,
 )
@@ -354,19 +355,23 @@ def init(
                     refuse_repo_config_symlink(rp)
                     _check_config_overwrite(rp, pid, name, force)
                     _refuse_if_repo_already_claimed(rp, allowed_project_id=pid)
-                added = []
+                existing_paths = set(get_repo_paths(pid))
+                resolved_repos = []
                 for rp in repo_paths:
                     add_repo_v2(pid, rp)
                     # Per-repo config is the source of truth for "is this repo
                     # adopted?". The cloud-mode branch is rejected above, so all
                     # surviving entries here are local-mode.
                     write_repo_config(rp, mode=REPO_CONFIG_MODE_LOCAL, project_id=pid, name=name)
-                    added.append(rp.resolve())
+                    resolved_repos.append(rp.resolve())
                 regen_agents_md_fail_soft(pid, store_path)
                 typer.echo(f"Updated project '{name}'")
                 typer.echo(f"  Store: {store_path}")
-                for rp in added:
-                    typer.echo(f"  Added repo: {rp}")
+                for rp in resolved_repos:
+                    if str(rp) in existing_paths:
+                        typer.echo(f"  Repo already associated: {rp}")
+                    else:
+                        typer.echo(f"  Added repo: {rp}")
                 typer.echo(f"  {_CURSOR_NEW_REPO_NOTICE}")
                 return
 
