@@ -39,6 +39,15 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
 
 
+def _read_checked(path: Path) -> tuple[str, bool]:
+    """Read ``path`` like ``_read``; also return whether its bytes were valid UTF-8."""
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8").removeprefix("\ufeff"), True
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace").removeprefix("\ufeff"), False
+
+
 def _decision_exists(store: FilesystemStore, title: str, rationale: str) -> bool:
     """Return True when the hash index points to an existing decision file."""
     target_hash = compute_hash(title, rationale)
@@ -290,23 +299,11 @@ def _adr_title_skip_reason(title: str) -> str | None:
     return None
 
 
-def _import_adrs(
-    adr_dir: Path,
-    store_path: Path,
-    *,
-    strict_alternatives: bool = False,
-) -> dict[str, Any]:
-    """Import ADR files (``NNN-title.md``/``NNNN-title.md``, ascending by number) into the
-    store; ``strict_alternatives`` selects the strict extractor over the legacy path. Returns
-    ``imported``, ``skipped``, ``_skipped_reasons``, and ``_ignored_files`` if any other .md."""
-    counts: dict[str, Any] = {"imported": 0, "skipped": 0}
-    skipped_reasons: list[str] = []
-
-    # Find ADR files matching NNN- or NNNN- patterns
+def _list_adr_files(adr_dir: Path) -> tuple[list[tuple[int, Path]], list[str]]:
+    """Split ``*.md`` into ADR files (``NNN-``/``NNNN-``, sorted by number) and other names."""
     adr_pattern = re.compile(r"^(\d{3,4})-.+\.md$")
     adr_files: list[tuple[int, Path]] = []
     ignored_files: list[str] = []
-
     for md_file in adr_dir.glob("*.md"):
         m = adr_pattern.match(md_file.name)
         if m:
@@ -314,16 +311,34 @@ def _import_adrs(
         else:
             # Not imported and not counted as skipped; the CLI lists them by name
             ignored_files.append(md_file.name)
-
-    # Sort by ADR number to preserve original ordering
     adr_files.sort(key=lambda x: x[0])
+    return adr_files, ignored_files
+
+
+def _import_adrs(
+    adr_dir: Path,
+    store_path: Path,
+    *,
+    strict_alternatives: bool = False,
+) -> dict[str, Any]:
+    """Import ADR files, ascending by number; ``strict_alternatives`` picks the strict extractor.
+    Returns ``imported``, ``skipped``, ``_skipped_reasons``, ``_ignored_files`` and
+    ``_replaced_files`` (non-UTF-8 imports)."""
+    counts: dict[str, Any] = {"imported": 0, "skipped": 0}
+    skipped_reasons: list[str] = []
+    replaced_files: list[str] = []
+
+    adr_files, ignored_files = _list_adr_files(adr_dir)
 
     for _num, adr_path in adr_files:
-        content = _read(adr_path)
+        content, is_utf8 = _read_checked(adr_path)
+        not_utf8 = not is_utf8
         title = _extract_adr_title(_strip_adr_front_matter(content)) or ""
         title_skip_reason = _adr_title_skip_reason(title)
         if title_skip_reason is not None:
             counts["skipped"] += 1
+            if not_utf8 and not title:
+                title_skip_reason = f"not valid UTF-8, {title_skip_reason}"
             skipped_reasons.append(f"{adr_path.name}: {title_skip_reason}")
             continue
 
@@ -357,6 +372,8 @@ def _import_adrs(
             confidence=confidence,
         ):
             counts["imported"] += 1
+            if not_utf8:
+                replaced_files.append(adr_path.name)
         else:
             counts["skipped"] += 1
             skipped_reasons.append(f"{adr_path.name}: already in store")
@@ -364,6 +381,8 @@ def _import_adrs(
     counts["_skipped_reasons"] = skipped_reasons
     if ignored_files:
         counts["_ignored_files"] = sorted(ignored_files)
+    if replaced_files:
+        counts["_replaced_files"] = replaced_files
     return counts
 
 
@@ -590,6 +609,26 @@ def _import_progress(content: str) -> list[str]:
     return items
 
 
+def _echo_adr_summary(project_name: str, store_path: Path, counts: dict[str, Any]) -> None:
+    """Print the ADR import counts, with the notes under the count they belong to."""
+    typer.echo(f"Imported ADRs into {project_name}:")
+    typer.echo(f"  Store: {store_path}")
+    typer.echo(f"  {counts['imported']} ADR(s) imported")
+    for name in counts.get("_replaced_files", []):
+        typer.echo(f"    - {name}: not valid UTF-8, some characters were replaced")
+    typer.echo(f"  {counts['skipped']} ADR(s) skipped")
+    for reason in counts.get("_skipped_reasons", []):
+        typer.echo(f"    - {reason}")
+    ignored_files = counts.get("_ignored_files", [])
+    if ignored_files:
+        typer.echo(
+            f"  {len(ignored_files)} .md file(s) not imported: ADR files must be named "
+            "'<NNN>-title.md' (e.g. 0001-use-postgres.md)"
+        )
+        for name in ignored_files:
+            typer.echo(f"    - {name}")
+
+
 _Opt_memory_bank = typer.Option(
     None,
     "--memory-bank",
@@ -668,20 +707,7 @@ def import_cmd(
 
             adr_counts = _import_adrs(adr_path, store_path)
 
-            typer.echo(f"Imported ADRs into {project_name}:")
-            typer.echo(f"  Store: {store_path}")
-            typer.echo(f"  {adr_counts['imported']} ADR(s) imported")
-            typer.echo(f"  {adr_counts['skipped']} ADR(s) skipped")
-            for reason in adr_counts.get("_skipped_reasons", []):
-                typer.echo(f"    - {reason}")
-            ignored_files = adr_counts.get("_ignored_files", [])
-            if ignored_files:
-                typer.echo(
-                    f"  {len(ignored_files)} .md file(s) not imported: ADR files must be named "
-                    "'<NNN>-title.md' (e.g. 0001-use-postgres.md)"
-                )
-                for name in ignored_files:
-                    typer.echo(f"    - {name}")
+            _echo_adr_summary(project_name, store_path, adr_counts)
             if adr_counts["imported"] == 0 and adr_counts["skipped"] == 0:
                 typer.echo(
                     "  Warning: no ADRs imported. Files must be named '<NNN>-title.md' "
