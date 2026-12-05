@@ -19,6 +19,7 @@ from nauro.store.snapshot import list_snapshots, load_snapshot
 
 
 def log(
+    ctx: typer.Context,
     limit: int = typer.Option(10, "--limit", "-n", help="Number of snapshots to show."),
     full: bool = typer.Option(
         False,
@@ -55,6 +56,8 @@ def log(
 
     _project_name, store_path = resolve_target_project(project)
 
+    _warn_ignored_options(ctx, decisions=decisions, full=full, all_decisions=all_decisions)
+
     if decisions:
         captured = render_installed(store_path, _generation_decisions)
         if captured is None:
@@ -90,6 +93,28 @@ def log(
         _show_full(store_path, shown)
     else:
         _show_summary(store_path, shown)
+
+
+def _warn_ignored_options(
+    ctx: typer.Context, *, decisions: bool, full: bool, all_decisions: bool
+) -> None:
+    """Warn on stderr about an option that does not apply to the listing asked for."""
+    if decisions:
+        if full:
+            typer.echo("Warning: --full does not apply with --decisions; ignored.", err=True)
+        if _passed_on_command_line(ctx, "limit"):
+            typer.echo("Warning: --limit does not apply with --decisions; ignored.", err=True)
+    elif all_decisions:
+        typer.echo("Warning: --all applies only with --decisions; ignored.", err=True)
+
+
+def _passed_on_command_line(ctx: typer.Context, name: str) -> bool:
+    """Whether ``name`` was given on the command line rather than defaulted.
+
+    Compared by name: typer vendors click, so its ParameterSource is not click's.
+    """
+    source = ctx.get_parameter_source(name)
+    return source is not None and source.name == "COMMANDLINE"
 
 
 def _generation_decisions(store: Store) -> list[Decision]:

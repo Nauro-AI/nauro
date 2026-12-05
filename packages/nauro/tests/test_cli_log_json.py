@@ -264,3 +264,75 @@ class TestLogHumanAsciiRules:
         assert "001" in result.output
         assert "Skipping unreadable decision file 007-bad.md" in result.stderr
         assert "nauro doctor" in result.stderr
+
+
+class TestLogWarnsAboutOptionsThatDoNotApply:
+    """An option that belongs to the other listing warns on stderr, and the
+    listing on stdout, its exit code and its JSON stay exactly as before."""
+
+    def test_limit_with_decisions_warns_and_still_lists_every_decision(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        _seed_supersession_pair(store)
+
+        with_limit = runner.invoke(app, ["log", "--decisions", "-n", "1"])
+        without = runner.invoke(app, ["log", "--decisions"])
+        assert with_limit.exit_code == 0, with_limit.output
+        assert "Warning: --limit does not apply with --decisions; ignored." in with_limit.stderr
+        # -n 1 changed nothing: the listing is the one without it.
+        assert with_limit.stdout == without.stdout
+        assert "New storage choice" in with_limit.stdout
+
+    def test_decisions_without_limit_warns_nothing(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        _seed_supersession_pair(store)
+
+        result = runner.invoke(app, ["log", "--decisions"])
+        assert result.exit_code == 0, result.output
+        assert result.stderr == ""
+
+    def test_full_with_decisions_warns(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        _seed_supersession_pair(store)
+
+        result = runner.invoke(app, ["log", "--decisions", "--full"])
+        assert result.exit_code == 0, result.output
+        assert "Warning: --full does not apply with --decisions; ignored." in result.stderr
+
+    def test_each_option_that_does_not_apply_warns_once(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        _seed_supersession_pair(store)
+
+        result = runner.invoke(app, ["log", "--decisions", "--full", "-n", "2"])
+        assert result.exit_code == 0, result.output
+        assert result.stderr.count("Warning:") == 2
+        assert "--full does not apply with --decisions" in result.stderr
+        assert "--limit does not apply with --decisions" in result.stderr
+
+    def test_all_without_decisions_warns_and_lists_snapshots(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch)
+        capture_snapshot(store, trigger="snap")
+
+        with_all = runner.invoke(app, ["log", "--all"])
+        without = runner.invoke(app, ["log"])
+        assert with_all.exit_code == 0, with_all.output
+        assert "Warning: --all applies only with --decisions; ignored." in with_all.stderr
+        assert with_all.stdout == without.stdout
+
+    def test_json_decisions_with_limit_warns_and_stdout_is_json(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        _seed_supersession_pair(store)
+
+        result = runner.invoke(app, ["log", "--json", "--decisions", "-n", "1"])
+        assert result.exit_code == 0, result.output
+        assert "Warning: --limit does not apply with --decisions; ignored." in result.stderr
+        rows = json.loads(result.stdout)
+        assert [set(row) for row in rows] == [DECISION_KEYS]
+
+    def test_limit_and_full_on_snapshots_warn_nothing(self, tmp_path, monkeypatch):
+        store = _setup_project(tmp_path, monkeypatch)
+        capture_snapshot(store, trigger="snap")
+
+        for args in (["log", "-n", "1"], ["log", "--full"]):
+            result = runner.invoke(app, args)
+            assert result.exit_code == 0, result.output
+            assert result.stderr == "", args
