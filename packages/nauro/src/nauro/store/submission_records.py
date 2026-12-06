@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import stat
@@ -32,6 +33,7 @@ from pydantic import (
 )
 
 from nauro.auth import read_active_user_id
+from nauro.store import _platform_durability as durability
 from nauro.store.home import nauro_home
 
 Digest = Annotated[StrictStr, Field(min_length=64, max_length=64, pattern="[0-9a-f]{64}")]
@@ -151,6 +153,10 @@ class _StoredSubmission(_ClosedModel):
 
 
 def _directory_sync(path: Path) -> None:
+    if durability.WINDOWS:
+        if not stat.S_ISDIR(path.lstat().st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, "Not a directory", os.fspath(path))
+        return
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         os.fsync(fd)
@@ -269,7 +275,7 @@ def _write(record: JudgmentSubmission) -> None:
             handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        durability.durable_rename(temporary, path)
         _directory_sync(path.parent)
     finally:
         temporary.unlink(missing_ok=True)
