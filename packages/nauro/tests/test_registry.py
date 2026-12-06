@@ -175,9 +175,71 @@ def test_init_cli_add_repo_refuses_overwrite_on_different_id(tmp_path, monkeypat
     assert again.exit_code == 1
     assert "Refusing to overwrite" in again.output
     assert "'alpha'" in again.output
+    assert "If you meant to associate this repo with 'alpha'" in again.output
     # Existing config untouched.
     cfg = load_repo_config(repo)
     assert cfg["name"] == "alpha"
+
+
+def test_init_add_repo_same_name_recovery_commands_succeed(tmp_path, monkeypatch):
+    repo_a = tmp_path / "a"
+    repo_b = tmp_path / "b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+    name = "my-proj"
+
+    monkeypatch.chdir(repo_a)
+    first = runner.invoke(app, ["init", name])
+    assert first.exit_code == 0, first.output
+    pid_a, _entry = _v2_entry_for_name(name)
+
+    monkeypatch.chdir(repo_b)
+    second = runner.invoke(app, ["init", name])
+    assert second.exit_code == 0, second.output
+    pid_b = json.loads((repo_b / ".nauro" / "config.json").read_text(encoding="utf-8"))["id"]
+    output_lines = second.output.splitlines()
+    assert f"    nauro projects rm {pid_b}" in output_lines
+    init_line = next(line for line in output_lines if "nauro init" in line)
+    assert init_line.strip() == f"nauro init {name} --add-repo . --force"
+    assert init_line.endswith("--force")
+
+    removed = runner.invoke(app, ["projects", "rm", pid_b, "--yes"])
+    assert removed.exit_code == 0, removed.output
+
+    refused = runner.invoke(app, ["init", name, "--add-repo", "."])
+    assert refused.exit_code == 1, refused.output
+    assert "If you meant to associate" not in refused.output
+    assert "Re-run with --force" in refused.output
+    assert "cd into a different directory" in refused.output
+
+    recovered = runner.invoke(app, ["init", name, "--add-repo", ".", "--force"])
+    assert recovered.exit_code == 0, recovered.output
+    cfg = load_repo_config(repo_b)
+    assert cfg["id"] == pid_a
+    _pid, entry = _v2_entry_for_name(name)
+    assert entry["repo_paths"].count(str(repo_b.resolve())) == 1
+
+
+def test_init_same_name_warning_shell_quotes_project_name(tmp_path, monkeypatch):
+    repo_a = tmp_path / "a"
+    repo_b = tmp_path / "b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+    name = "my proj"
+
+    monkeypatch.chdir(repo_a)
+    first = runner.invoke(app, ["init", name])
+    assert first.exit_code == 0, first.output
+
+    monkeypatch.chdir(repo_b)
+    second = runner.invoke(app, ["init", name])
+    assert second.exit_code == 0, second.output
+    pid_b = json.loads((repo_b / ".nauro" / "config.json").read_text(encoding="utf-8"))["id"]
+    output_lines = second.output.splitlines()
+    assert f"    nauro projects rm {pid_b}" in output_lines
+    init_line = next(line for line in output_lines if "nauro init" in line)
+    assert init_line.strip() == "nauro init 'my proj' --add-repo . --force"
+    assert init_line.endswith("--force")
 
 
 def test_init_cli_add_repo_to_existing(tmp_path, monkeypatch):
