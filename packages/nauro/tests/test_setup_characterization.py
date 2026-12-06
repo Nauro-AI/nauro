@@ -193,6 +193,27 @@ class TestClaudeCodeTranscripts:
         )
         assert result.stderr == ""
 
+    def test_add_failed_write_says_setup_did_not_complete(self, tmp_path: Path, monkeypatch):
+        """A write that did not land gets the incomplete header, exit 1 and no Next lines."""
+        _, _, (repo,) = _register_project(tmp_path, monkeypatch)
+        (repo / ".claude").write_text("not a directory\n", encoding="utf-8")
+
+        result = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+
+        assert result.exit_code == 1
+        assert _norm(result.stdout, tmp_path) == (
+            "Nauro setup for project 'proj' did not complete:\n"
+            "\n"
+            "  {TMP}/repo: wrote nauro to .mcp.json\n"
+            "\n"
+            "Hooks:\n"
+            "  {TMP}/repo: could not write {TMP}/repo/.claude - File exists\n"
+            "\n"
+            "AGENTS.md:\n"
+            "  {TMP}/repo: regenerated AGENTS.md\n" + _bridge_line()
+        )
+        assert result.stderr == ""
+
     def test_remove_after_plain_add(self, tmp_path: Path, monkeypatch):
         """The remove path emits a Hooks section even when no hook was wired."""
         _register_project(tmp_path, monkeypatch)
@@ -1201,6 +1222,9 @@ class TestResolverWarningShape:
             "  {TMP}: could not configure {TMP}/.cursor/mcp.json: "
             "no working durable absolute Nauro executable; "
             "run 'pipx install nauro' or 'uv tool install nauro', then retry\n",
+        ).replace(
+            "Configured Nauro for project 'proj' across all surfaces:\n",
+            "Nauro setup for project 'proj' across all surfaces did not complete:\n",
         )
         assert not (tmp_path / ".cursor" / "mcp.json").exists()
         assert normalize_transcript(
@@ -1231,6 +1255,9 @@ class TestResolverWarningShape:
             "  {TMP}: could not configure {TMP}/.cursor/mcp.json: "
             "no working durable absolute Nauro executable; "
             "run 'pipx install nauro' or 'uv tool install nauro', then retry\n",
+        ).replace(
+            "Configured Nauro for project 'proj' across all surfaces:\n",
+            "Nauro setup for project 'proj' across all surfaces did not complete:\n",
         )
         assert not (tmp_path / ".cursor" / "mcp.json").exists()
         assert normalize_transcript(
