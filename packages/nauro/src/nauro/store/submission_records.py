@@ -32,6 +32,7 @@ from pydantic import (
 )
 
 from nauro.auth import read_active_user_id
+from nauro.store._platform_durability import WINDOWS, durable_rename
 from nauro.store.home import nauro_home
 
 Digest = Annotated[StrictStr, Field(min_length=64, max_length=64, pattern="[0-9a-f]{64}")]
@@ -151,6 +152,8 @@ class _StoredSubmission(_ClosedModel):
 
 
 def _directory_sync(path: Path) -> None:
+    if WINDOWS:
+        return
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         os.fsync(fd)
@@ -269,7 +272,7 @@ def _write(record: JudgmentSubmission) -> None:
             handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        durable_rename(temporary, path)
         _directory_sync(path.parent)
     finally:
         temporary.unlink(missing_ok=True)
