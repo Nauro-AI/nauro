@@ -196,8 +196,12 @@ def test_init_add_repo_same_name_recovery_commands_succeed(tmp_path, monkeypatch
     monkeypatch.chdir(repo_b)
     second = runner.invoke(app, ["init", name])
     assert second.exit_code == 0, second.output
-    assert f"nauro init {name} --add-repo . --force" in second.output
     pid_b = json.loads((repo_b / ".nauro" / "config.json").read_text(encoding="utf-8"))["id"]
+    output_lines = second.output.splitlines()
+    assert f"    nauro projects rm {pid_b}" in output_lines
+    init_line = next(line for line in output_lines if "nauro init" in line)
+    assert init_line.strip() == f"nauro init {name} --add-repo . --force"
+    assert init_line.endswith("--force")
 
     removed = runner.invoke(app, ["projects", "rm", pid_b, "--yes"])
     assert removed.exit_code == 0, removed.output
@@ -230,7 +234,12 @@ def test_init_same_name_warning_shell_quotes_project_name(tmp_path, monkeypatch)
     monkeypatch.chdir(repo_b)
     second = runner.invoke(app, ["init", name])
     assert second.exit_code == 0, second.output
-    assert "nauro init 'my proj' --add-repo . --force" in second.output
+    pid_b = json.loads((repo_b / ".nauro" / "config.json").read_text(encoding="utf-8"))["id"]
+    output_lines = second.output.splitlines()
+    assert f"    nauro projects rm {pid_b}" in output_lines
+    init_line = next(line for line in output_lines if "nauro init" in line)
+    assert init_line.strip() == "nauro init 'my proj' --add-repo . --force"
+    assert init_line.endswith("--force")
 
 
 def test_init_cli_add_repo_to_existing(tmp_path, monkeypatch):

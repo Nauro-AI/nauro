@@ -152,9 +152,9 @@ def _warn_if_name_taken(name: str, new_pid: str, pre_existing: list) -> None:
         err=True,
     )
     typer.echo(
-        f"  To put this repo under the existing project instead, run "
-        f"'nauro projects rm {new_pid}' then "
-        f"nauro init {shlex.quote(name)} --add-repo . --force.",
+        "  To put this repo under the existing project instead, run:\n"
+        f"    nauro projects rm {new_pid}\n"
+        f"    nauro init {shlex.quote(name)} --add-repo . --force",
         err=True,
     )
 
