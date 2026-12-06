@@ -272,6 +272,23 @@ def test_setup_claude_code_warns_for_untracked_unignored_known_paths(tmp_path: P
     assert "easy to add by accident" in result.output
 
 
+def test_setup_claude_code_hygiene_notes_name_each_repo(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    repos = [tmp_path / "api", tmp_path / "web"]
+    for repo in repos:
+        repo.mkdir()
+        git_init(repo)
+    _, store_path = register_project_v2("myproj", repos)
+    scaffold_project_store("myproj", store_path)
+    monkeypatch.chdir(repos[0])
+
+    result = runner.invoke(app, ["setup", "claude-code"])
+    assert result.exit_code == 0, result.output
+    for repo in repos:
+        note = f"Note: {repo.resolve() / 'AGENTS.md'} is untracked and not git-ignored."
+        assert result.output.count(note) == 1, result.output
+
+
 def test_setup_claude_code_refuses_tracked_wiring_file(tmp_path: Path, monkeypatch):
     """A git-tracked .mcp.json is refused untouched, with migration guidance."""
     monkeypatch.setenv("HOME", str(tmp_path))

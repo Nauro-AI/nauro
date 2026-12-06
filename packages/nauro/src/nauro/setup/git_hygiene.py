@@ -227,10 +227,10 @@ def public_surface_git_warnings(repo_root: Path, rel_path: str) -> list[str]:
         return []
 
     if _is_tracked(git_root, git_rel):
-        return [_tracked_warning(rel_path)]
+        return [_tracked_warning(rel_path, target)]
     if _is_ignored(git_root, git_rel):
         return []
-    return [_untracked_warning(rel_path)]
+    return [_untracked_warning(rel_path, target)]
 
 
 def is_git_repo(path: Path) -> bool:
@@ -278,7 +278,7 @@ def _run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
         return None
 
 
-def _tracked_warning(rel_path: str) -> str:
+def _tracked_warning(rel_path: str, target: Path) -> str:
     if rel_path == ".nauro/config.json":
         detail = "it is repo-local Nauro project config"
     elif rel_path == "AGENTS.md":
@@ -286,12 +286,12 @@ def _tracked_warning(rel_path: str) -> str:
     else:
         detail = "it may expose local Nauro wiring"
     return (
-        f"  Warning: {rel_path} is tracked by git. "
+        f"  Warning: {target} is tracked by git. "
         f"Review before publishing a public-bound repo; {detail}."
     )
 
 
-def _untracked_warning(rel_path: str) -> str:
+def _untracked_warning(rel_path: str, target: Path) -> str:
     if rel_path == ".nauro/config.json":
         detail = "It is repo-local Nauro project config"
     elif rel_path == "AGENTS.md":
@@ -299,7 +299,7 @@ def _untracked_warning(rel_path: str) -> str:
     else:
         detail = "It contains local Nauro wiring"
     return (
-        f"  Note: {rel_path} is untracked and not git-ignored. "
+        f"  Note: {target} is untracked and not git-ignored. "
         "It is easy to add by accident; review or ignore it before publishing "
         f"a public-bound repo. {detail}."
     )
