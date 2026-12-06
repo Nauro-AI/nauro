@@ -28,7 +28,7 @@ from nauro.cli.integrations.orchestrator import (
     setup_all_surfaces,
 )
 from nauro.cli.utils import _resolve_project_entry, resolve_target_project
-from nauro.setup.outcomes import ArtifactOutcome
+from nauro.setup.outcomes import ArtifactOutcome, is_failure
 
 setup_app = typer.Typer(help="Configure tool integrations.", no_args_is_help=True)
 
@@ -43,6 +43,19 @@ def _echo_outcomes(outcomes: list[ArtifactOutcome]) -> None:
     """Echo every outcome, then exit 1 when any write did not land."""
     if echo_outcomes(outcomes):
         raise typer.Exit(code=1)
+
+
+def _echo_report(outcomes: list[ArtifactOutcome], target: str, *, remove: bool) -> None:
+    """Echo a header that reflects the finished work, then the outcomes; exit 1 on failure.
+    ``target`` is the phrase after "Nauro", such as "for project 'x'"."""
+    if remove:
+        header = f"Removed Nauro {target}:"
+    elif any(is_failure(outcome) for outcome in outcomes):
+        header = f"Nauro setup {target} did not complete:"
+    else:
+        header = f"Configured Nauro {target}:"
+    typer.echo(f"{header}\n")
+    _echo_outcomes(outcomes)
 
 
 @setup_app.command(name="claude-code")
@@ -68,18 +81,15 @@ def claude_code(
     entry = _resolve_project_entry(project_name, _store_path.name)
     project_repos = [Path(rp) for rp in entry["repo_paths"]]
 
-    action = "Removed" if remove else "Configured"
-    typer.echo(f"{action} Nauro for project '{project_name}':\n")
-    _echo_outcomes(
-        claude_code_surfaces(
-            project_repos,
-            remove=remove,
-            with_hooks=with_hooks,
-            store_name=_store_path.name,
-            store_path=_store_path,
-            warn=lambda msg: typer.echo(msg, err=True),
-        )
+    outcomes = claude_code_surfaces(
+        project_repos,
+        remove=remove,
+        with_hooks=with_hooks,
+        store_name=_store_path.name,
+        store_path=_store_path,
+        warn=lambda msg: typer.echo(msg, err=True),
     )
+    _echo_report(outcomes, f"for project '{project_name}'", remove=remove)
 
     if not remove:
         typer.echo(
@@ -112,11 +122,8 @@ def cursor(
     entry = _resolve_project_entry(project_name, _store_path.name)
     project_repos = [Path(rp) for rp in entry["repo_paths"]]
 
-    action = "Removed" if remove else "Configured"
-    typer.echo(f"{action} Nauro (Cursor) for project '{project_name}':\n")
-    _echo_outcomes(
-        cursor_surfaces(project_repos, remove=remove, current_project_key=_store_path.name)
-    )
+    outcomes = cursor_surfaces(project_repos, remove=remove, current_project_key=_store_path.name)
+    _echo_report(outcomes, f"(Cursor) for project '{project_name}'", remove=remove)
 
     if not remove:
         typer.echo("\nNext: open this repo in Cursor and verify that Nauro MCP connects.")
@@ -225,20 +232,18 @@ def all_(
     if remove:
         with_subagents = True
         with_skills = True
-    action = "Removed" if remove else "Configured"
-    typer.echo(f"{action} Nauro for project '{project_name}' across all surfaces:\n")
-    _echo_outcomes(
-        setup_all_surfaces(
-            project_repos,
-            remove=remove,
-            current_project_key=_store_path.name,
-            store_path=_store_path,
-            with_subagents=with_subagents,
-            force_overwrite=force_overwrite,
-            with_skills=with_skills,
-            with_hooks=with_hooks,
-        )
+    outcomes = setup_all_surfaces(
+        project_repos,
+        remove=remove,
+        current_project_key=_store_path.name,
+        store_path=_store_path,
+        with_subagents=with_subagents,
+        force_overwrite=force_overwrite,
+        with_skills=with_skills,
+        with_hooks=with_hooks,
     )
+    target = f"for project '{project_name}' across all surfaces"
+    _echo_report(outcomes, target, remove=remove)
 
     if not remove:
         echo_install_notices(with_skills, with_subagents)
