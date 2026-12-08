@@ -1,10 +1,17 @@
 """nauro note — Add a decision or question to the project store."""
 
 import typer
-from nauro_core.constants import DECISIONS_DIR, MAX_TITLE_LENGTH, OPEN_QUESTIONS_MD
+from nauro_core.constants import (
+    DECISIONS_DIR,
+    MAX_QUESTION_LENGTH,
+    MAX_RATIONALE_LENGTH,
+    MAX_TITLE_LENGTH,
+    OPEN_QUESTIONS_MD,
+)
 from nauro_core.decision_model import DecisionConfidence
 from nauro_core.operations import flag_question as _flag_question_op
 from nauro_core.operations.propose_decision import _write_decision_direct
+from nauro_core.validation import check_content_length
 
 from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
@@ -86,6 +93,15 @@ def note(
             f"(got {len(text)}); pass the reasoning via --rationale.",
             err=True,
         )
+        raise typer.Exit(1)
+
+    too_long = (
+        check_content_length(text, "Question", MAX_QUESTION_LENGTH)
+        if is_question
+        else check_content_length(rationale or "", "Rationale", MAX_RATIONALE_LENGTH)
+    )
+    if too_long:
+        typer.echo(too_long, err=True)
         raise typer.Exit(1)
 
     if question and decision:
