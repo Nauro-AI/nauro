@@ -195,6 +195,48 @@ def test_note_plain_decision_no_warning(tmp_path: Path, monkeypatch):
     assert "Warning: --question and --decision" not in result.output
 
 
+def _latest_decision_body(store) -> str:
+    files = [f for f in (store / "decisions").glob("*.md") if f.name != "001-initial-setup.md"]
+    assert len(files) == 1
+    return files[0].read_text(encoding="utf-8")
+
+
+def test_note_blank_rationale_falls_back_to_title(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["note", "Use Z", "--rationale", "   "])
+
+    assert result.exit_code == 0, result.output
+    body = _latest_decision_body(store).split("## Decision", 1)[1].strip()
+    assert body == "Use Z"
+
+
+def test_note_empty_rationale_falls_back_to_title(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["note", "Use Z", "--rationale", ""])
+
+    assert result.exit_code == 0, result.output
+    body = _latest_decision_body(store).split("## Decision", 1)[1].strip()
+    assert body == "Use Z"
+
+
+def test_note_rationale_with_text_is_stored_as_given(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["note", "Use Z", "--rationale", " because "])
+
+    assert result.exit_code == 0, result.output
+    body = _latest_decision_body(store).split("## Decision", 1)[1].strip()
+    assert body == "because"
+
+
 def test_note_empty_string_rejects(tmp_path: Path, monkeypatch):
     """Empty text is rejected before any store write."""
     _pid, store = register_project_v2("myproj", [tmp_path])
