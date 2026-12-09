@@ -133,15 +133,15 @@ def test_fsync_failure_prevents_send_and_preserves_record(home, monkeypatch):
 
 def test_directory_sync_failure_after_replace_cannot_trigger_send(home, monkeypatch):
     record = _prepared()
-    real_write = records.os.replace
+    real_write = records.durability.durable_rename
 
-    def replaced_then_fail(source, target):
-        real_write(source, target)
+    def replaced_then_fail(source, target, *, replace=True):
+        real_write(source, target, replace=replace)
         monkeypatch.setattr(
             records, "_directory_sync", Mock(side_effect=OSError(errno.EIO, "sync"))
         )
 
-    monkeypatch.setattr(records.os, "replace", replaced_then_fail)
+    monkeypatch.setattr(records.durability, "durable_rename", replaced_then_fail)
     transport = Mock()
     with pytest.raises(OSError) as error:
         submission.submit_judgment(record.scope, transport)

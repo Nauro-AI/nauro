@@ -224,16 +224,16 @@ def test_file_barrier_failure_prevents_send(home, monkeypatch):
 
 def test_failed_namespace_barrier_is_repeated_before_network(home, monkeypatch):
     record = _prepared()
-    original_replace = records.os.replace
+    original_replace = records.durability.durable_rename
     original_sync = records._directory_sync
 
-    def replace(source, target):
-        original_replace(source, target)
+    def replace(source, target, *, replace=True):
+        original_replace(source, target, replace=replace)
         monkeypatch.setattr(
             records, "_directory_sync", Mock(side_effect=OSError(errno.EIO, "sync"))
         )
 
-    monkeypatch.setattr(records.os, "replace", replace)
+    monkeypatch.setattr(records.durability, "durable_rename", replace)
     transport = Mock()
     with pytest.raises(OSError):
         submission.submit_state(record.scope, transport)
