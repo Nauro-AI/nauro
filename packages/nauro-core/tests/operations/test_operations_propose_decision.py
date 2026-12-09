@@ -1173,3 +1173,14 @@ class TestBaseCommitStamp:
             body = store.read_decision(stem)
             assert body is not None
             assert "base_commit" not in body
+
+
+def test_propose_decision_rejects_multiline_title() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        store = DirectoryStore(Path(tmp))
+        result = propose_decision(
+            store,
+            title="Multi line\ntitle here",
+            rationale="Rationale text.",
+        )
+        assert result.status == "rejected"

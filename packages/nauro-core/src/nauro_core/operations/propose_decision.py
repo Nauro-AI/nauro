@@ -122,6 +122,13 @@ def propose_decision(
         "base_commit": base_commit,
     }
 
+    if "\n" in title or "\r" in title:
+        return ProposeDecisionResult(
+            status="rejected",
+            tier=0,
+            operation=operation,
+            assessment="Decision title must be a single line (no line breaks).",
+        )
     requested_resolves = list(proposal.get("resolves_questions") or [])
     request_rejection = validate_update_metadata(proposal, operation=operation)
     if request_rejection is not None:
