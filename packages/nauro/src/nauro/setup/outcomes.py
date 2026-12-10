@@ -336,3 +336,29 @@ def is_failure(outcome: ArtifactOutcome) -> bool:
     if isinstance(outcome, RawLine | CursorSkippedOutcome):
         return False
     return outcome.kind in _FAILED_KINDS
+
+
+_NOTHING_TO_REMOVE_KINDS: frozenset[Enum] = frozenset(
+    {
+        JsonMcpKind.NOTHING_TO_REMOVE,
+        ClaudeHookKind.NOTHING_TO_REMOVE,
+        CodexConfigKind.NOTHING_TO_REMOVE,
+        CodexHookKind.NOTHING_TO_REMOVE,
+    }
+)
+
+
+def is_all_nothing_to_remove(outcomes: list[ArtifactOutcome]) -> bool:
+    """Whether every actionable outcome reports nothing to remove.
+
+    ``RawLine`` entries (section headings, advisory text) are ignored.
+    ``CursorSkippedOutcome`` counts as nothing-to-remove since it writes nothing.
+    """
+    for outcome in outcomes:
+        if isinstance(outcome, RawLine):
+            continue
+        if isinstance(outcome, CursorSkippedOutcome):
+            continue
+        if outcome.kind not in _NOTHING_TO_REMOVE_KINDS:
+            return False
+    return True

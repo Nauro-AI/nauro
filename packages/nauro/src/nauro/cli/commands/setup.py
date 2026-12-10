@@ -28,7 +28,7 @@ from nauro.cli.integrations.orchestrator import (
     setup_all_surfaces,
 )
 from nauro.cli.utils import _resolve_project_entry, resolve_target_project
-from nauro.setup.outcomes import ArtifactOutcome, is_failure
+from nauro.setup.outcomes import ArtifactOutcome, is_all_nothing_to_remove, is_failure
 
 setup_app = typer.Typer(help="Configure tool integrations.", no_args_is_help=True)
 
@@ -45,10 +45,19 @@ def _echo_outcomes(outcomes: list[ArtifactOutcome]) -> None:
         raise typer.Exit(code=1)
 
 
-def _echo_report(outcomes: list[ArtifactOutcome], target: str, *, remove: bool) -> None:
+def _echo_report(
+    outcomes: list[ArtifactOutcome],
+    target: str,
+    *,
+    remove: bool,
+    nothing_to_remove_header: str | None = None,
+) -> None:
     """Echo a header that reflects the finished work, then the outcomes; exit 1 on failure.
-    ``target`` is the phrase after "Nauro", such as "for project 'x'"."""
-    if remove:
+    ``target`` is the phrase after "Nauro", such as "for project 'x'".
+    When ``remove`` is True and ``nothing_to_remove_header`` is provided, use it when every outcome reports nothing to remove."""
+    if remove and nothing_to_remove_header and is_all_nothing_to_remove(outcomes):
+        header = nothing_to_remove_header
+    elif remove:
         header = f"Removed Nauro {target}:"
     elif any(is_failure(outcome) for outcome in outcomes):
         header = f"Nauro setup {target} did not complete:"
@@ -89,7 +98,12 @@ def claude_code(
         store_path=_store_path,
         warn=lambda msg: typer.echo(msg, err=True),
     )
-    _echo_report(outcomes, f"for project '{project_name}'", remove=remove)
+    _echo_report(
+        outcomes,
+        f"for project '{project_name}'",
+        remove=remove,
+        nothing_to_remove_header=f"Nothing to remove for project '{project_name}':",
+    )
 
     if not remove:
         typer.echo(
@@ -123,7 +137,12 @@ def cursor(
     project_repos = [Path(rp) for rp in entry["repo_paths"]]
 
     outcomes = cursor_surfaces(project_repos, remove=remove, current_project_key=_store_path.name)
-    _echo_report(outcomes, f"(Cursor) for project '{project_name}'", remove=remove)
+    _echo_report(
+        outcomes,
+        f"(Cursor) for project '{project_name}'",
+        remove=remove,
+        nothing_to_remove_header=f"Nothing to remove (Cursor) for project '{project_name}':",
+    )
 
     if not remove:
         typer.echo("\nNext: open this repo in Cursor and verify that Nauro MCP connects.")
