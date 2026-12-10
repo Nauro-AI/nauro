@@ -70,6 +70,84 @@ def test_note_command(tmp_path: Path, monkeypatch):
     assert "002-use-postgres.md" in result.output
 
 
+def test_note_refuses_a_question_over_the_store_limit(tmp_path: Path, monkeypatch):
+    """Issue #806: `note -q` enforces the question limit that `flag-question` enforces."""
+    from nauro_core.constants import MAX_QUESTION_LENGTH
+
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    question = "x" * (MAX_QUESTION_LENGTH + 1) + "?"
+    result = runner.invoke(app, ["note", "-q", question])
+
+    assert result.exit_code == 1
+    assert (
+        f"Question exceeds maximum length of {MAX_QUESTION_LENGTH} characters "
+        f"(got {len(question)})." in result.output
+    )
+    assert "Question added" not in result.output
+    assert (
+        not (store / "open-questions.md").exists()
+        or "x" * 100 not in (store / "open-questions.md").read_text()
+    )
+
+
+def test_note_refuses_a_rationale_over_the_store_limit(tmp_path: Path, monkeypatch):
+    """Issue #806: `note -r` enforces the rationale limit that `propose-decision` enforces."""
+    from nauro_core.constants import MAX_RATIONALE_LENGTH
+
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    rationale = "y" * (MAX_RATIONALE_LENGTH + 1)
+    result = runner.invoke(app, ["note", "Pick sqlite", "-r", rationale])
+
+    assert result.exit_code == 1
+    assert (
+        f"Rationale exceeds maximum length of {MAX_RATIONALE_LENGTH} characters "
+        f"(got {len(rationale)})." in result.output
+    )
+    assert "Decision recorded" not in result.output
+    assert [f.name for f in (store / "decisions").glob("002-*")] == []
+
+
+def test_note_accepts_text_at_exactly_the_limits(tmp_path: Path, monkeypatch):
+    """Issue #806: text at exactly the limit is accepted, as it is in the other commands."""
+    from nauro_core.constants import MAX_QUESTION_LENGTH, MAX_RATIONALE_LENGTH
+
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    question = "x" * (MAX_QUESTION_LENGTH - 1) + "?"
+    assert len(question) == MAX_QUESTION_LENGTH
+    result = runner.invoke(app, ["note", "-q", question])
+    assert result.exit_code == 0, result.output
+    assert "Question added" in result.output
+
+    rationale = "y" * MAX_RATIONALE_LENGTH
+    result = runner.invoke(app, ["note", "Pick sqlite", "-r", rationale])
+    assert result.exit_code == 0, result.output
+    assert "Decision recorded" in result.output
+
+
+def test_note_ignores_the_rationale_limit_for_a_question(tmp_path: Path, monkeypatch):
+    """Issue #806: --rationale is ignored for questions, so its limit does not apply."""
+    from nauro_core.constants import MAX_RATIONALE_LENGTH
+
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app, ["note", "-q", "Pick sqlite?", "-r", "y" * (MAX_RATIONALE_LENGTH + 1)]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Question added" in result.output
+
+
 def test_sync_command(tmp_path: Path, monkeypatch):
     """nauro sync should capture a snapshot."""
     _pid, store = register_project_v2("myproj", [tmp_path])

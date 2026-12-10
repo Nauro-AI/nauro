@@ -1,10 +1,17 @@
 """nauro note — Add a decision or question to the project store."""
 
 import typer
-from nauro_core.constants import DECISIONS_DIR, MAX_TITLE_LENGTH, OPEN_QUESTIONS_MD
+from nauro_core.constants import (
+    DECISIONS_DIR,
+    MAX_QUESTION_LENGTH,
+    MAX_RATIONALE_LENGTH,
+    MAX_TITLE_LENGTH,
+    OPEN_QUESTIONS_MD,
+)
 from nauro_core.decision_model import DecisionConfidence
 from nauro_core.operations import flag_question as _flag_question_op
 from nauro_core.operations.propose_decision import _write_decision_direct
+from nauro_core.validation import check_content_length
 
 from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
@@ -80,6 +87,18 @@ def note(
         raise typer.Exit(1)
 
     is_question = question or (text.rstrip().endswith("?") and not decision)
+    # Issue #806: note writes the same records as flag-question and propose-decision,
+    # so it enforces their limits too. The rationale limit applies to decisions only,
+    # because --rationale is ignored for a question.
+    length_error = (
+        check_content_length(text, "Question", MAX_QUESTION_LENGTH)
+        if is_question
+        else check_content_length(rationale or "", "Rationale", MAX_RATIONALE_LENGTH)
+    )
+    if length_error is not None:
+        typer.echo(length_error, err=True)
+        raise typer.Exit(1)
+
     if not is_question and len(text) > MAX_TITLE_LENGTH:
         typer.echo(
             f"Decision title exceeds maximum length of {MAX_TITLE_LENGTH} characters "
