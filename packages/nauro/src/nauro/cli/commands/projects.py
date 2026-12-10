@@ -19,6 +19,7 @@ import typer
 
 from nauro.store.migration_admission import migration_write_guard
 from nauro.store.registry import (
+    find_projects_by_name_v2,
     load_registry_v2,
     registered_store_path_hint_v2,
     remove_project_v2,
@@ -98,6 +99,28 @@ def remove_project(
         typer.echo(f"Invalid project id {project_id!r}: {exc}", err=True)
         raise typer.Exit(code=1) from None
     if project_id not in registry["projects"]:
+        name_matches = find_projects_by_name_v2(project_id)
+        if name_matches:
+            typer.echo(f"No project registered with id {project_id!r}.", err=True)
+            if len(name_matches) == 1:
+                pid, entry = name_matches[0]
+                typer.echo(f"'{project_id}' is a project name.", err=True)
+                typer.echo("To remove that project, run:", err=True)
+                typer.echo(f"  nauro projects rm {pid}", err=True)
+                repo_paths = entry.get("repo_paths", [])
+                if repo_paths:
+                    for rp in repo_paths:
+                        typer.echo(f"    Repo: {rp}", err=True)
+            else:
+                typer.echo(f"'{project_id}' is the name of {len(name_matches)} projects.", err=True)
+                typer.echo("To remove one, run one of:", err=True)
+                for pid, entry in name_matches:
+                    typer.echo(f"  nauro projects rm {pid}", err=True)
+                    repo_paths = entry.get("repo_paths", [])
+                    if repo_paths:
+                        for rp in repo_paths:
+                            typer.echo(f"    Repo: {rp}", err=True)
+            raise typer.Exit(code=1)
         typer.echo(f"No project registered with id {project_id!r}.", err=True)
         raise typer.Exit(code=1)
     if not yes:

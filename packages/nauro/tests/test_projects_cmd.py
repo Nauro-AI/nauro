@@ -89,6 +89,48 @@ def test_projects_rm_missing_id_fails_before_prompting(tmp_path, monkeypatch):
     assert "Remove registry entry" not in result.output
 
 
+def test_projects_rm_name_hint_single_project(tmp_path, monkeypatch):
+    """`rm <name>` with one matching project prints the id hint, exits 1, no prompt."""
+    pid, _ = register_project_v2("my-proj", [tmp_path / "repo_a"])
+    result = runner.invoke(app, ["projects", "rm", "my-proj"])
+    assert result.exit_code == 1, result.output
+    assert "No project registered with id 'my-proj'." in result.output
+    assert "'my-proj' is a project name." in result.output
+    assert f"nauro projects rm {pid}" in result.output
+    assert "Remove registry entry" not in result.output
+    # Registry unchanged.
+    assert registry.get_project_v2(pid) is not None
+
+
+def test_projects_rm_name_hint_multiple_projects(tmp_path, monkeypatch):
+    """`rm <name>` with duplicate names prints one hint per project with repo paths."""
+    repo_a = tmp_path / "repo_a"
+    repo_a.mkdir()
+    repo_b = tmp_path / "repo_b"
+    repo_b.mkdir()
+    pid_a, _ = register_project_v2("my-proj", [repo_a])
+    pid_b, _ = register_project_v2("my-proj", [repo_b])
+    result = runner.invoke(app, ["projects", "rm", "my-proj", "--yes"])
+    assert result.exit_code == 1, result.output
+    assert "'my-proj' is the name of 2 projects." in result.output
+    assert f"nauro projects rm {pid_a}" in result.output
+    assert f"nauro projects rm {pid_b}" in result.output
+    assert "Repo:" in result.output
+    # Registry unchanged.
+    assert registry.get_project_v2(pid_a) is not None
+    assert registry.get_project_v2(pid_b) is not None
+
+
+def test_projects_rm_neither_id_nor_name_no_hint(tmp_path, monkeypatch):
+    """`rm <unknown>` that is neither id nor name prints no hint."""
+    _seed_two_projects(tmp_path)
+    result = runner.invoke(app, ["projects", "rm", "no-such-id-or-name", "--yes"])
+    assert result.exit_code == 1, result.output
+    assert "No project registered with id 'no-such-id-or-name'." in result.output
+    assert "is a project name" not in result.output
+    assert "is the name of" not in result.output
+
+
 def test_projects_rm_declined_confirm_keeps_entry(tmp_path, monkeypatch):
     """Declining the confirmation prompt leaves the entry in place."""
     pid_a, _pid_b = _seed_two_projects(tmp_path)
