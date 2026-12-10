@@ -240,7 +240,7 @@ def test_failed_namespace_barrier_is_repeated_before_network(home, monkeypatch):
     transport.submit.assert_not_called()
     transport.lookup.assert_not_called()
     monkeypatch.setattr(records, "_directory_sync", original_sync)
-    monkeypatch.setattr(records.os, "replace", original_replace)
+    monkeypatch.setattr(records.durability, "durable_rename", original_replace)
     transport.lookup.return_value = _result(record, "absent")
     assert submission.recover_stack(record.scope, transport).status == "absent"
     transport.submit.assert_not_called()
