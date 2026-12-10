@@ -8,10 +8,11 @@ from nauro_core.constants import (
     MAX_TITLE_LENGTH,
     OPEN_QUESTIONS_MD,
 )
-from nauro_core.decision_model import DecisionConfidence
+from nauro_core.decision_model import DecisionConfidence, DecisionStatus
 from nauro_core.operations import flag_question as _flag_question_op
+from nauro_core.operations.decision_lookup import scan_decision_records
 from nauro_core.operations.propose_decision import _write_decision_direct
-from nauro_core.validation import check_content_length
+from nauro_core.validation import check_content_length, normalize_title
 
 from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
@@ -32,6 +33,21 @@ def _validate_confidence(value: str) -> str:
         choices = ", ".join(c.value for c in DecisionConfidence)
         raise typer.BadParameter(f"{value!r} is not one of {choices}.") from exc
     return value
+
+
+def _active_decision_with_title(store: FilesystemStore, title: str) -> tuple[int, str] | None:
+    """Return ``(number, stem)`` of the active decision titled *title*, else None.
+
+    Compares titles the way ``propose-decision`` and ``doctor`` do, via ``normalize_title``.
+    """
+    normalized = normalize_title(title)
+    records, _, _ = scan_decision_records(store)
+    for record in records:
+        if record.decision.status is not DecisionStatus.active:
+            continue
+        if normalize_title(record.decision.title) == normalized:
+            return (record.decision.num, record.stem)
+    return None
 
 
 def note(
@@ -148,6 +164,18 @@ def note(
             # so concurrent local writers cannot mint the same decision number.
             # AGENTS.md regen below stays outside the lock.
             with decision_write_lock(store_path):
+                # Refuse a title an active decision already carries: a second decision
+                # with that title is a defect `nauro doctor` reports. The check sits
+                # inside the lock so two concurrent notes cannot both pass it.
+                clash = _active_decision_with_title(fs_store, text)
+                if clash is not None:
+                    number, stem = clash
+                    typer.echo(
+                        "Error: An active decision already has this title: "
+                        f"D{number} ({DECISIONS_DIR}/{stem}.md). Nothing was recorded.",
+                        err=True,
+                    )
+                    raise typer.Exit(1)
                 decision_id = _write_decision_direct(
                     fs_store,
                     {
