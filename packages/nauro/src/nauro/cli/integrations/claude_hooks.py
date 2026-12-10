@@ -196,11 +196,7 @@ def _has_nauro_hook(settings: ClaudeHookSettings) -> bool:
 
 
 def _repair_nauro_hook(raw: dict) -> bool:
-    """Repair a nauro hook whose command does not split into path, hook, subcommand.
-
-    A healthy entry stays untouched whatever path it names, and its timeout
-    is left alone. Windows keeps its existing behavior.
-    """
+    """Repair a broken nauro hook command. Healthy entries and Windows stay untouched."""
     if os.name == "nt":
         return False
     changed = False
