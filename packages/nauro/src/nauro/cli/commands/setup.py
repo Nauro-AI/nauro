@@ -28,7 +28,7 @@ from nauro.cli.integrations.orchestrator import (
     setup_all_surfaces,
 )
 from nauro.cli.utils import _resolve_project_entry, resolve_target_project
-from nauro.setup.outcomes import ArtifactOutcome, is_failure
+from nauro.setup.outcomes import ArtifactOutcome, is_failure, nothing_to_remove
 
 setup_app = typer.Typer(help="Configure tool integrations.", no_args_is_help=True)
 
@@ -45,10 +45,18 @@ def _echo_outcomes(outcomes: list[ArtifactOutcome]) -> None:
         raise typer.Exit(code=1)
 
 
-def _echo_report(outcomes: list[ArtifactOutcome], target: str, *, remove: bool) -> None:
+def _echo_report(
+    outcomes: list[ArtifactOutcome],
+    target: str,
+    *,
+    remove: bool,
+    check_nothing_to_remove: bool = True,
+) -> None:
     """Echo a header that reflects the finished work, then the outcomes; exit 1 on failure.
     ``target`` is the phrase after "Nauro", such as "for project 'x'"."""
-    if remove:
+    if remove and check_nothing_to_remove and nothing_to_remove(outcomes):
+        header = f"Nothing to remove {target}:"
+    elif remove:
         header = f"Removed Nauro {target}:"
     elif any(is_failure(outcome) for outcome in outcomes):
         header = f"Nauro setup {target} did not complete:"
@@ -243,7 +251,7 @@ def all_(
         with_hooks=with_hooks,
     )
     target = f"for project '{project_name}' across all surfaces"
-    _echo_report(outcomes, target, remove=remove)
+    _echo_report(outcomes, target, remove=remove, check_nothing_to_remove=False)
 
     if not remove:
         echo_install_notices(with_skills, with_subagents)

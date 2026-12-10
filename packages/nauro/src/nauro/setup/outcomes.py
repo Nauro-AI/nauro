@@ -336,3 +336,20 @@ def is_failure(outcome: ArtifactOutcome) -> bool:
     if isinstance(outcome, RawLine | CursorSkippedOutcome):
         return False
     return outcome.kind in _FAILED_KINDS
+
+
+def nothing_to_remove(outcomes: list[ArtifactOutcome]) -> bool:
+    """True iff every non-RawLine outcome reports nothing to remove.
+
+    RawLine carries section headings (Hooks:, repo path missing) and is
+    skipped. Every other outcome must have kind NOTHING_TO_REMOVE.
+    CursorSkippedOutcome and any outcome with a different kind means
+    something was removed or an error occurred.
+    """
+    for outcome in outcomes:
+        if isinstance(outcome, RawLine):
+            continue
+        kind = getattr(outcome, "kind", None)
+        if kind is None or getattr(kind, "name", None) != "NOTHING_TO_REMOVE":
+            return False
+    return True
