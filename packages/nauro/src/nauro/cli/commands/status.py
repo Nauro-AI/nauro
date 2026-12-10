@@ -26,6 +26,7 @@ from nauro.cli.integrations.cursor import cursor_configuration_found
 from nauro.cli.utils import (
     RESOLUTION_NO_PROJECT,
     ProjectResolutionExit,
+    _available_project_names,
     resolve_target_project,
     warn_unreadable_decisions,
 )
@@ -1136,7 +1137,11 @@ def status(
         project_name, store_path = resolve_target_project(project)
     except typer.Exit as exc:
         if not isinstance(exc, ProjectResolutionExit) or exc.reason == RESOLUTION_NO_PROJECT:
-            typer.echo(_STATUS_NO_PROJECT_MESSAGE, err=True)
+            # Issue #819: with projects registered, the resolver has already printed what it
+            # found and how to target it, so "run nauro init" would contradict those lines.
+            # It is the whole message only when nothing is registered at all.
+            if not _available_project_names():
+                typer.echo(_STATUS_NO_PROJECT_MESSAGE, err=True)
         if json_output:
             # A plain typer.Exit without resolution fields should not occur;
             # map it defensively to the no-project reason.

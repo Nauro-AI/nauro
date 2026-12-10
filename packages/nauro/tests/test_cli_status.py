@@ -869,6 +869,35 @@ def test_status_no_project_shows_friendly_message(tmp_path, monkeypatch):
     assert "No project found. Run 'nauro init <name>' to get started." in result.output
 
 
+def test_status_registered_projects_drop_the_init_line(tmp_path, monkeypatch):
+    """Issue #819: with a project registered, the resolver's lines are the whole message."""
+    repo = tmp_path / "proj_repo"
+    repo.mkdir()
+    _setup_project(tmp_path, monkeypatch, repos=[repo])
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    monkeypatch.chdir(isolated)
+
+    result = runner.invoke(app, ["status"])
+
+    assert result.exit_code == 1
+    assert "No project found for current directory." in result.output
+    assert "Available projects: testproj" in result.output
+    assert "No project found. Run 'nauro init <name>' to get started." not in result.output
+
+
+def test_status_without_any_project_keeps_the_init_line(tmp_path, monkeypatch):
+    """Issue #819: with nothing registered the line is still the whole message."""
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    monkeypatch.chdir(isolated)
+
+    result = runner.invoke(app, ["status"])
+
+    assert result.exit_code == 1
+    assert "No project found. Run 'nauro init <name>' to get started." in result.output
+
+
 def test_status_unknown_project_does_not_show_no_project_message(tmp_path, monkeypatch):
     _setup_project(tmp_path, monkeypatch)
 
