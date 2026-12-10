@@ -2,9 +2,11 @@
 
 import typer
 from nauro_core.constants import DECISIONS_DIR, MAX_TITLE_LENGTH, OPEN_QUESTIONS_MD
-from nauro_core.decision_model import DecisionConfidence
+from nauro_core.decision_model import DecisionConfidence, DecisionStatus
 from nauro_core.operations import flag_question as _flag_question_op
+from nauro_core.operations.decision_lookup import scan_decision_records
 from nauro_core.operations.propose_decision import _write_decision_direct
+from nauro_core.validation import normalize_title
 
 from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
@@ -129,6 +131,23 @@ def note(
             # so concurrent local writers cannot mint the same decision number.
             # AGENTS.md regen below stays outside the lock.
             with decision_write_lock(store_path):
+                # Refuse a title that matches an active decision, mirroring
+                # propose-decision and nauro doctor. Case-insensitive, whitespace-collapsed
+                # comparison via normalize_title; questions are unaffected.
+                records, _decision_failures, _stems = scan_decision_records(
+                    FilesystemStore(store_path)
+                )
+                active = [r for r in records if r.decision.status is DecisionStatus.active]
+                title_normalized = normalize_title(text)
+                for record in active:
+                    if normalize_title(record.decision.title) == title_normalized:
+                        typer.echo(
+                            f"Error: An active decision already has this title: "
+                            f"D{record.decision.num} ({DECISIONS_DIR}/{record.stem}.md). "
+                            "Nothing was recorded.",
+                            err=True,
+                        )
+                        raise typer.Exit(code=1)
                 decision_id = _write_decision_direct(
                     fs_store,
                     {

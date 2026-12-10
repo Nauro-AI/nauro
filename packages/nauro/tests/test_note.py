@@ -13,6 +13,7 @@ from nauro.cli.main import app
 from nauro.store.registry import register_project_v2
 from nauro.templates.agents_md import generate_agents_md
 from nauro.templates.scaffolds import scaffold_project_store
+from tests._writer_compat import append_decision
 
 runner = CliRunner()
 
@@ -377,3 +378,100 @@ def test_note_accepts_single_line_decision_and_question(tmp_path: Path, monkeypa
 
     assert dec_res.exit_code == 0, dec_res.output
     assert q_res.exit_code == 0, q_res.output
+
+
+def test_note_title_match_active_decision_rejects(tmp_path: Path, monkeypatch):
+    """`note` refuses a title matching an active decision, mirroring propose-decision."""
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    append_decision(store, "Use Postgres", "Relational data")
+
+    agents_md = tmp_path / "AGENTS.md"
+    agents_md.write_text("# Seed AGENTS.md\n", encoding="utf-8")
+
+    decisions_before = sorted((store / "decisions").glob("*.md"))
+    journal_before = (
+        (store / "journal.md").read_text(encoding="utf-8")
+        if (store / "journal.md").exists()
+        else None
+    )
+
+    result = runner.invoke(app, ["note", "use  postgres", "-r", "Another reason"])
+
+    assert result.exit_code == 1, result.output
+    assert "An active decision already has this title" in result.stderr
+    assert "D2" in result.stderr
+    assert "decisions/002-use-postgres.md" in result.stderr
+    assert "Nothing was recorded" in result.stderr
+
+    # Decisions directory, journal, and AGENTS.md unchanged.
+    assert sorted((store / "decisions").glob("*.md")) == decisions_before
+    if journal_before is not None:
+        assert (store / "journal.md").read_text(encoding="utf-8") == journal_before
+    assert agents_md.read_text(encoding="utf-8") == "# Seed AGENTS.md\n"
+
+
+def test_note_title_match_superseded_decision_succeeds(tmp_path: Path, monkeypatch):
+    """After a decision is superseded, a note with the same title is recorded."""
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    # Seed an active decision, then mark it superseded in its frontmatter.
+    append_decision(store, "Use Postgres", "Relational data")
+    decision_path = next(
+        f
+        for f in (store / "decisions").glob("*.md")
+        if f.name != "001-initial-setup.md" and "use-postgres" in f.name
+    )
+    body = decision_path.read_text(encoding="utf-8")
+    body = body.replace("status: active", "status: superseded", 1)
+    decision_path.write_text(body, encoding="utf-8")
+
+    result = runner.invoke(app, ["note", "use  postgres", "-r", "Another reason"])
+    assert result.exit_code == 0, result.output
+    assert "Decision recorded" in result.output
+
+    # A new decision was recorded alongside the superseded one.
+    new_files = sorted(
+        f for f in (store / "decisions").glob("*.md") if f.name != "001-initial-setup.md"
+    )
+    assert len(new_files) == 2
+    contents = "".join(f.read_text(encoding="utf-8") for f in new_files)
+    assert "Use Postgres" in contents
+    assert "use  postgres" in contents
+
+
+def test_note_new_title_records_as_before(tmp_path: Path, monkeypatch):
+    """A new decision title is recorded normally."""
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["note", "Use Redis for caching", "-r", "Fast"])
+    assert result.exit_code == 0, result.output
+    assert "Decision recorded" in result.output
+
+    new_files = sorted(
+        f for f in (store / "decisions").glob("*.md") if f.name != "001-initial-setup.md"
+    )
+    assert len(new_files) == 1
+    assert "use-redis-for-caching" in new_files[0].name
+
+
+def test_note_question_matching_decision_title_records(tmp_path: Path, monkeypatch):
+    """A question whose text matches a decision title is recorded as a question."""
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+
+    append_decision(store, "Use Postgres", "Relational data")
+
+    result = runner.invoke(app, ["note", "-q", "Use Postgres?"])
+    assert result.exit_code == 0, result.output
+    assert "Question added" in result.output
+
+    questions_path = store / "open-questions.md"
+    assert "Use Postgres?" in questions_path.read_text(encoding="utf-8")
