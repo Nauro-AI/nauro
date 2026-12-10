@@ -2,9 +2,11 @@
 
 import typer
 from nauro_core.constants import DECISIONS_DIR, MAX_TITLE_LENGTH, OPEN_QUESTIONS_MD
-from nauro_core.decision_model import DecisionConfidence
+from nauro_core.decision_model import DecisionConfidence, DecisionStatus
 from nauro_core.operations import flag_question as _flag_question_op
+from nauro_core.operations.decision_lookup import parse_all_decisions
 from nauro_core.operations.propose_decision import _write_decision_direct
+from nauro_core.validation import normalize_title
 
 from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
@@ -129,6 +131,32 @@ def note(
             # so concurrent local writers cannot mint the same decision number.
             # AGENTS.md regen below stays outside the lock.
             with decision_write_lock(store_path):
+                normalized_title = normalize_title(text)
+                duplicate = next(
+                    (
+                        existing
+                        for existing in parse_all_decisions(fs_store)
+                        if existing.status is DecisionStatus.active
+                        and normalize_title(existing.title) == normalized_title
+                    ),
+                    None,
+                )
+                if duplicate is not None:
+                    stem = next(
+                        (
+                            decision_id
+                            for decision_id in fs_store.list_decisions()
+                            if decision_id.startswith(f"{duplicate.num:03d}-")
+                        ),
+                        f"{duplicate.num:03d}",
+                    )
+                    filepath = store_path / DECISIONS_DIR / f"{stem}.md"
+                    typer.echo(
+                        f"Error: An active decision already has this title: D{duplicate.num} "
+                        f"({filepath}). Nothing was recorded.",
+                        err=True,
+                    )
+                    raise typer.Exit(1)
                 decision_id = _write_decision_direct(
                     fs_store,
                     {

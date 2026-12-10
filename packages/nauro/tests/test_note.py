@@ -195,6 +195,50 @@ def test_note_plain_decision_no_warning(tmp_path: Path, monkeypatch):
     assert "Warning: --question and --decision" not in result.output
 
 
+def test_note_rejects_duplicate_active_title_without_writes(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    decisions = store / "decisions"
+    (decisions / "002-use-postgres.md").write_text(
+        "---\ndate: 2026-08-18\nconfidence: high\n---\n\n"
+        "# 002 — Use Postgres\n\n## Decision\n\nTest rationale.\n",
+        encoding="utf-8",
+    )
+    decisions_before = sorted(path.name for path in decisions.glob("*.md"))
+    agents_md = tmp_path / "AGENTS.md"
+    agents_before = agents_md.read_bytes() if agents_md.exists() else None
+    journal = store / "journal" / "events.jsonl"
+    journal_before = journal.read_bytes() if journal.exists() else None
+
+    result = runner.invoke(app, ["note", "use  postgres", "-r", "Another reason"])
+
+    assert result.exit_code == 1
+    assert "An active decision already has this title: D2" in result.output
+    assert "002-use-postgres.md" in result.output
+    assert "Nothing was recorded" in result.output
+    assert sorted(path.name for path in decisions.glob("*.md")) == decisions_before
+    assert (journal.read_bytes() if journal.exists() else None) == journal_before
+    assert (agents_md.read_bytes() if agents_md.exists() else None) == agents_before
+
+
+def test_note_allows_title_after_decision_is_superseded(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    (store / "decisions" / "002-use-postgres.md").write_text(
+        "---\ndate: 2026-08-18\nconfidence: high\nstatus: superseded\n---\n\n"
+        "# 002 — Use Postgres\n\n## Decision\n\nTest rationale.\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["note", "use  postgres", "-r", "Another reason"])
+
+    assert result.exit_code == 0, result.output
+    assert "Decision recorded" in result.output
+    assert (store / "decisions" / "003-use-postgres.md").exists()
+
+
 def test_note_empty_string_rejects(tmp_path: Path, monkeypatch):
     """Empty text is rejected before any store write."""
     _pid, store = register_project_v2("myproj", [tmp_path])
