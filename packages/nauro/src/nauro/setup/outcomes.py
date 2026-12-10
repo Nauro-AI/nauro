@@ -330,9 +330,28 @@ _FAILED_KINDS: frozenset[Enum] = frozenset(
     }
 )
 
+_NOTHING_TO_REMOVE_KINDS: frozenset[Enum] = frozenset(
+    {
+        JsonMcpKind.NOTHING_TO_REMOVE,
+        ClaudeHookKind.NOTHING_TO_REMOVE,
+        BridgeKind.NOTHING_TO_REMOVE,
+        CodexConfigKind.NOTHING_TO_REMOVE,
+        CodexHookKind.NOTHING_TO_REMOVE,
+    }
+)
+
 
 def is_failure(outcome: ArtifactOutcome) -> bool:
     """Whether ``outcome`` reports a write that did not land."""
     if isinstance(outcome, RawLine | CursorSkippedOutcome):
         return False
     return outcome.kind in _FAILED_KINDS
+
+
+def is_nothing_to_remove(outcome: ArtifactOutcome) -> bool:
+    """Whether ``outcome`` is informational text or reports no removal."""
+    if isinstance(outcome, RawLine):
+        return True
+    if isinstance(outcome, CursorSkippedOutcome):
+        return False
+    return outcome.kind in _NOTHING_TO_REMOVE_KINDS
