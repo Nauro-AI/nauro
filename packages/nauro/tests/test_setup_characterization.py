@@ -232,6 +232,24 @@ class TestClaudeCodeTranscripts:
         )
         assert result.stderr == ""
 
+    def test_remove_without_prior_setup_reports_nothing_to_remove(
+        self, tmp_path: Path, monkeypatch
+    ):
+        _register_project(tmp_path, monkeypatch)
+
+        result = runner.invoke(app, ["setup", "claude-code", "--remove"])
+
+        assert result.exit_code == 0
+        assert _norm(result.stdout, tmp_path) == (
+            "Nothing to remove for project 'proj':\n"
+            "\n"
+            "  {TMP}/repo: no nauro entry to remove\n"
+            "\n"
+            "Hooks:\n"
+            "  {TMP}/repo: no nauro hook to remove\n"
+        )
+        assert result.stderr == ""
+
     def test_add_preserves_handwritten_agents_md_warns_on_stderr(self, tmp_path: Path, monkeypatch):
         """A marker-less AGENTS.md is preserved and warned about on stderr.
 
@@ -296,6 +314,22 @@ class TestCursorTranscripts:
             "Removed Nauro (Cursor) for project 'proj':\n"
             "\n"
             "  {TMP}: removed nauro from {TMP}/.cursor/mcp.json\n"
+            "  {TMP}/repo: no nauro entry to remove\n"
+        )
+        assert result.stderr == ""
+
+    def test_remove_without_prior_setup_reports_nothing_to_remove(
+        self, tmp_path: Path, monkeypatch
+    ):
+        _register_project(tmp_path, monkeypatch)
+
+        result = runner.invoke(app, ["setup", "cursor", "--remove"])
+
+        assert result.exit_code == 0
+        assert _norm(result.stdout, tmp_path) == (
+            "Nothing to remove (Cursor) for project 'proj':\n"
+            "\n"
+            "  {TMP}: no nauro entry to remove\n"
             "  {TMP}/repo: no nauro entry to remove\n"
         )
         assert result.stderr == ""
