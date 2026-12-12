@@ -135,3 +135,55 @@ def test_status_warns_when_name_shared(tmp_path, monkeypatch):
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0, result.output
     assert "share the name" in result.output and "shared" in result.output
+
+
+# ── rm by name hint ─────────────────────────────────────────────────────────────
+
+
+def test_projects_rm_by_name_single_match_shows_hint(tmp_path, monkeypatch):
+    """`rm <name>` with one matching name exits 1, prints the id hint, no prompt."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    pid, _ = register_project_v2("my-proj", [repo])
+
+    result = runner.invoke(app, ["projects", "rm", "my-proj"])
+
+    assert result.exit_code == 1, result.output
+    assert "No project registered with id 'my-proj'" in result.output
+    assert "'my-proj' is a project name" in result.output
+    assert f"nauro projects rm {pid}" in result.output
+    assert "Remove registry entry" not in result.output
+    assert registry.get_project_v2(pid) is not None
+
+
+def test_projects_rm_by_name_multiple_matches_shows_all_ids(tmp_path, monkeypatch):
+    """`rm <name>` with two matching names lists each id and its repo path."""
+    repo_a = tmp_path / "a"
+    repo_a.mkdir()
+    repo_b = tmp_path / "b"
+    repo_b.mkdir()
+    pid_a, _ = register_project_v2("dup-name", [repo_a])
+    pid_b, _ = register_project_v2("dup-name", [repo_b])
+
+    result = runner.invoke(app, ["projects", "rm", "dup-name"])
+
+    assert result.exit_code == 1, result.output
+    assert "No project registered with id 'dup-name'" in result.output
+    assert "'dup-name' is the name of 2 projects" in result.output
+    assert f"nauro projects rm {pid_a}" in result.output
+    assert f"nauro projects rm {pid_b}" in result.output
+    assert "Repo:" in result.output
+    assert str(repo_a) in result.output
+    assert str(repo_b) in result.output
+
+
+def test_projects_rm_unknown_arg_prints_no_hint(tmp_path, monkeypatch):
+    """`rm <unknown>` that is neither id nor name prints only the base message."""
+    _seed_two_projects(tmp_path)
+
+    result = runner.invoke(app, ["projects", "rm", "nonexistent"])
+
+    assert result.exit_code == 1, result.output
+    assert "No project registered with id 'nonexistent'" in result.output
+    assert "is a project name" not in result.output
+    assert "is the name of" not in result.output
