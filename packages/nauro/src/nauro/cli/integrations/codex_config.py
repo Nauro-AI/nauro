@@ -112,6 +112,29 @@ def _apply_nauro_entry(
         table.trivia.indent = ""
 
 
+def read_codex_nauro_entry(config_path: Path | None = None) -> _CodexNauroEntry | None:
+    """Return the typed ``mcp_servers.nauro`` entry, or ``None`` when there is none.
+
+    Read-only: a missing config file and a config that parses without a nauro
+    entry both return ``None``. A symlinked, unreadable or unparsable file
+    raises UnreadableFileError, so a caller cannot mistake "unknown" for
+    "absent" and report that there is nothing to remove.
+    """
+    config_path = config_path or codex_config_path()
+    if find_file_symlink(config_path) is not None:
+        raise UnreadableFileError(config_path, "config file is a symlink")
+    if not config_path.exists():
+        return None
+    try:
+        document = tomlkit.parse(config_path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, TOMLParseError) as exc:
+        raise UnreadableFileError(config_path, str(exc)) from exc
+    servers = document.get("mcp_servers")
+    if not isinstance(servers, dict) or "nauro" not in servers:
+        return None
+    return _parse_codex_nauro_entry(servers.get("nauro"))
+
+
 def _configure_codex(
     *,
     remove: bool,
