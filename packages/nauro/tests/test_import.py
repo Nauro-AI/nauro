@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from nauro_core.operations.propose_decision import _write_decision_direct
 from typer.testing import CliRunner
 
 from nauro.cli.commands.import_cmd import (
@@ -19,6 +20,7 @@ from nauro.cli.commands.import_cmd import (
 )
 from nauro.cli.main import app
 from nauro.mcp.payloads import build_l0_payload
+from nauro.store.filesystem_store import FilesystemStore
 from nauro.store.registry import register_project_v2
 from nauro.store.snapshot import list_snapshots
 from nauro.templates.scaffolds import scaffold_project_store
@@ -1583,8 +1585,14 @@ def test_import_adrs_second_run_skips_existing(scaffolded_store: Path, madr_dire
     assert after == before
 
 
-def test_import_adrs_edited_adr_reimports(scaffolded_store: Path, madr_directory: Path):
-    """Editing an imported ADR so its content changes causes it to be re-imported."""
+def test_import_adrs_edited_adr_is_skipped_once_its_title_is_active(
+    scaffolded_store: Path, madr_directory: Path
+):
+    """Editing an imported ADR's body does not re-import it under the same title.
+
+    An ADR whose title matches an active decision is skipped. A recorded decision
+    evolves through `propose-decision --operation update`, not through a second import.
+    """
     first = _import_adrs(madr_directory, scaffolded_store)
     adr_files = sorted(madr_directory.glob("*.md"))
     edited_adr = adr_files[0]
@@ -1596,11 +1604,19 @@ def test_import_adrs_edited_adr_reimports(scaffolded_store: Path, madr_directory
         ),
         encoding="utf-8",
     )
+    before = {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")}
 
     second = _import_adrs(madr_directory, scaffolded_store)
 
-    assert second["imported"] == 1
-    assert second["skipped"] == first["imported"] - 1
+    assert second["imported"] == 0
+    assert second["skipped"] == first["imported"]
+    assert {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")} == (
+        before
+    )
+    assert (
+        "0001-use-postgres.md: an active decision already has this title: D2"
+        in second["_skipped_reasons"]
+    )
 
 
 def test_import_memory_bank_second_run_skips_duplicate_blocks_and_decisions(
@@ -1709,3 +1725,124 @@ def test_import_prefers_camel_case_brief(scaffolded_store: Path, tmp_path: Path)
     content = (scaffolded_store / "project.md").read_text()
     assert "Preferred camel case brief." in content
     assert "Unused lowercase brief." not in content
+
+
+# ===========================================================================
+# An imported title that an active decision already carries
+# ===========================================================================
+
+
+def _record_active_decision(store_path: Path, title: str, rationale: str) -> str:
+    """Record a decision through the kernel, the way `nauro note` does."""
+    return _write_decision_direct(
+        FilesystemStore(store_path), {"title": title, "rationale": rationale}
+    )
+
+
+def _mark_superseded(store_path: Path, stem: str, replaced_by: int) -> None:
+    """Flip a decision file to superseded, pointing at the replacing decision."""
+    path = next((store_path / "decisions").glob(f"{stem}-*.md"))
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("status: active", "status: superseded")
+    text = text.replace("superseded_by: null", f"superseded_by: '{replaced_by}'")
+    path.write_text(text, encoding="utf-8")
+
+
+def test_import_adr_with_an_active_decisions_title_is_skipped(
+    scaffolded_store: Path, tmp_path: Path
+):
+    """An ADR titled like an active decision is skipped and no record is written.
+
+    The heading differs from the stored title only in case and spacing.
+    """
+    _record_active_decision(scaffolded_store, "Use Redis for cache", "Fast")
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-redis.md").write_text(
+        "# 1. USE  Redis for cache\n\n## Decision\n\nAnother reason.\n", encoding="utf-8"
+    )
+    before = {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")}
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 0
+    assert counts["skipped"] == 1
+    assert counts["_skipped_reasons"] == [
+        "0001-redis.md: an active decision already has this title: D2"
+    ]
+    assert {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")} == before
+
+
+def test_import_two_adrs_with_one_title_imports_the_first_only(
+    scaffolded_store: Path, tmp_path: Path
+):
+    """Two ADRs sharing a title: the first is imported, the second names it as the clash."""
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-redis.md").write_text(
+        "# 1. Use Redis for cache\n\n## Decision\n\nFast reads.\n", encoding="utf-8"
+    )
+    (adr_dir / "0002-redis-again.md").write_text(
+        "# 1. Use Redis for cache\n\n## Decision\n\nAnother reason.\n", encoding="utf-8"
+    )
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 1
+    assert counts["_skipped_reasons"] == [
+        "0002-redis-again.md: an active decision already has this title: D2"
+    ]
+
+
+def test_import_repeat_run_still_reports_already_in_store(
+    scaffolded_store: Path, madr_directory: Path
+):
+    """An exact duplicate keeps its own reason; the title check does not take it over."""
+    _import_adrs(madr_directory, scaffolded_store)
+
+    counts = _import_adrs(madr_directory, scaffolded_store)
+
+    assert counts["imported"] == 0
+    assert counts["_skipped_reasons"] == [
+        "0001-use-postgres.md: already in store",
+        "0002-use-react.md: already in store",
+        "0003-use-redis-for-caching.md: already in store",
+    ]
+
+
+def test_import_adr_whose_title_matches_a_superseded_decision_is_imported(
+    scaffolded_store: Path, tmp_path: Path
+):
+    """A superseded decision does not hold its title: the ADR is imported."""
+    _record_active_decision(scaffolded_store, "Use Redis for cache", "Fast")
+    _record_active_decision(scaffolded_store, "Use Memcached for cache", "Familiar")
+    _mark_superseded(scaffolded_store, "002", replaced_by=3)
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-redis.md").write_text(
+        "# 1. Use Redis for cache\n\n## Decision\n\nRevisited.\n", encoding="utf-8"
+    )
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 0
+
+
+def test_import_memory_bank_decision_with_an_active_title_is_not_counted(
+    scaffolded_store: Path, tmp_path: Path
+):
+    """The Memory Bank path skips the decision too, and does not count it."""
+    _record_active_decision(scaffolded_store, "Use Postgres", "Relational data")
+    ctx = tmp_path / "mb"
+    ctx.mkdir()
+    (ctx / "decisionLog.md").write_text(
+        "# Decision Log\n\n## Decision: Use Postgres\n\nAnother reason.\n", encoding="utf-8"
+    )
+    before = {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")}
+
+    counts = _import_memory_bank(ctx, scaffolded_store)
+
+    assert counts["decisions"] == 0
+    assert {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")} == before
