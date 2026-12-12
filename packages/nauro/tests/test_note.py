@@ -7,6 +7,7 @@ without requiring a separate `nauro sync`. These tests lock in the contract.
 
 from pathlib import Path
 
+from nauro_core.constants import MAX_QUESTION_LENGTH, MAX_RATIONALE_LENGTH
 from typer.testing import CliRunner
 
 from nauro.cli.main import app
@@ -282,6 +283,70 @@ def test_note_decision_over_max_title_length_rejects(tmp_path: Path, monkeypatch
     decisions_dir = store / "decisions"
     assert sorted(decisions_dir.glob("*.md")) == [decisions_dir / "001-initial-setup.md"]
     assert agents_md.read_text(encoding="utf-8") == "# Seed AGENTS.md\n"
+
+
+def test_note_question_over_max_length_rejects(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+    open_questions = store / "open-questions.md"
+    before = open_questions.read_text(encoding="utf-8")
+
+    question = "x" * MAX_QUESTION_LENGTH + "?"
+    result = runner.invoke(app, ["note", "-q", question])
+
+    assert result.exit_code == 1
+    assert result.stderr == (
+        f"Question exceeds maximum length of {MAX_QUESTION_LENGTH} characters "
+        f"(got {MAX_QUESTION_LENGTH + 1}).\n"
+    )
+    assert open_questions.read_text(encoding="utf-8") == before
+
+
+def test_note_question_at_max_length_succeeds(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    question = "x" * (MAX_QUESTION_LENGTH - 1) + "?"
+    result = runner.invoke(app, ["note", "-q", question])
+
+    assert result.exit_code == 0, result.output
+
+
+def test_note_rationale_over_max_length_rejects(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+    decisions_dir = store / "decisions"
+    before = sorted(decisions_dir.glob("*.md"))
+
+    result = runner.invoke(app, ["note", "Pick sqlite", "-r", "y" * (MAX_RATIONALE_LENGTH + 1)])
+
+    assert result.exit_code == 1
+    assert result.stderr == (
+        f"Rationale exceeds maximum length of {MAX_RATIONALE_LENGTH} characters "
+        f"(got {MAX_RATIONALE_LENGTH + 1}).\n"
+    )
+    assert sorted(decisions_dir.glob("*.md")) == before
+
+
+def test_note_rationale_at_max_length_succeeds(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(app, ["note", "Pick sqlite", "-r", "y" * MAX_RATIONALE_LENGTH])
+
+    assert result.exit_code == 0, result.output
 
 
 def test_note_decision_at_max_title_length_succeeds(tmp_path: Path, monkeypatch):
