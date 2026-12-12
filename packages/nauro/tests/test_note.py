@@ -484,3 +484,87 @@ def test_note_accepts_single_line_decision_and_question(tmp_path: Path, monkeypa
 
     assert dec_res.exit_code == 0, dec_res.output
     assert q_res.exit_code == 0, q_res.output
+
+
+def test_note_refuses_a_title_an_active_decision_already_has(tmp_path: Path, monkeypatch):
+    """A second decision with an active decision's title is refused and nothing is written.
+
+    The comparison matches `propose-decision` and `nauro doctor`: case-insensitive,
+    whitespace collapsed. The refusal leaves the decisions directory, the journal and
+    AGENTS.md untouched.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    first = runner.invoke(app, ["note", "Use Postgres", "--rationale", "Relational data"])
+    assert first.exit_code == 0, first.output
+
+    agents_md = repo / "AGENTS.md"
+    agents_before = agents_md.read_text(encoding="utf-8")
+    decisions_before = sorted((store / "decisions").glob("*.md"))
+    journal = store / "journal" / "events.jsonl"
+    journal_before = journal.read_bytes()
+
+    result = runner.invoke(app, ["note", "use  postgres", "--rationale", "Another reason"])
+
+    assert result.exit_code == 1
+    assert result.stderr == (
+        "Error: An active decision already has this title: D2 "
+        "(decisions/002-use-postgres.md). Nothing was recorded.\n"
+    )
+    assert sorted((store / "decisions").glob("*.md")) == decisions_before
+    assert journal.read_bytes() == journal_before
+    assert agents_md.read_text(encoding="utf-8") == agents_before
+
+
+def test_note_records_a_title_whose_decision_is_superseded(tmp_path: Path, monkeypatch):
+    """A title that matches only a superseded decision is still recorded."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    first = runner.invoke(app, ["note", "Use Postgres", "--rationale", "Relational data"])
+    assert first.exit_code == 0, first.output
+
+    superseded = runner.invoke(
+        app,
+        [
+            "propose-decision",
+            "The service is single-tenant and runs on one machine, so a server is unnecessary.",
+            "--title",
+            "Use SQLite",
+            "--operation",
+            "supersede",
+            "--affected-decision-id",
+            "D2",
+        ],
+    )
+    assert superseded.exit_code == 0, superseded.output
+
+    result = runner.invoke(app, ["note", "Use Postgres", "--rationale", "Revisited"])
+
+    assert result.exit_code == 0, result.output
+    assert "Decision recorded" in result.output
+
+
+def test_note_records_a_question_whose_text_matches_a_decision_title(tmp_path: Path, monkeypatch):
+    """The duplicate-title refusal covers decisions only, never questions."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    first = runner.invoke(app, ["note", "Use Postgres", "--rationale", "Relational data"])
+    assert first.exit_code == 0, first.output
+
+    result = runner.invoke(app, ["note", "--question", "Use Postgres"])
+
+    assert result.exit_code == 0, result.output
+    assert "Question added" in result.output
+    assert "Use Postgres" in (store / "open-questions.md").read_text(encoding="utf-8")
