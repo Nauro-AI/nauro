@@ -4,7 +4,7 @@ Thanks for helping. Nauro is maintained by one person, so this guide tries to sa
 
 ## Before you start
 
-- Issues labeled `good first issue` or `help wanted` are ready to pick up. Comment on the issue to say you are taking it, so two people do not do the same work.
+- Issues labeled `good first issue` or `help wanted` are ready to pick up. Before you start, read the issue's comments, and if no one has claimed it, comment that you are taking it. The first claim comment holds the issue. Pull requests opened without a claim, or after someone else's, are closed.
 - For a bug that is not filed yet, open an issue with the bug form first. For anything larger than a small fix, open an issue and agree on an approach before you write code.
 - Some areas always need an issue first. See [What needs an issue first](#what-needs-an-issue-first).
 - Report security problems privately, never in a public issue. See [SECURITY.md](SECURITY.md).
