@@ -413,9 +413,18 @@ from nauro.sync import generation_decision as routing
 from nauro.mcp.stdio_server import run_stdio
 import nauro.sync.hooks
 
+_connect = socket.socket.connect
+
 def forbidden(*args, **kwargs):
     raise AssertionError("External connection or pull forbidden")
-socket.socket.connect = forbidden
+
+def external_forbidden(sock, address, *args):
+    # asyncio builds its self-pipe from a loopback socketpair on Windows.
+    if isinstance(address, tuple) and address[0] in {"127.0.0.1", "::1"}:
+        return _connect(sock, address, *args)
+    return forbidden()
+
+socket.socket.connect = external_forbidden
 nauro.sync.hooks.pull_before_session = forbidden
 authority = Authority(sys.argv[1])
 authority.records = json.loads(Path(sys.argv[2]).read_text())

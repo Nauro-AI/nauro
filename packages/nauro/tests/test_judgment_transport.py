@@ -66,7 +66,11 @@ def test_response_scope_must_match(home, field, value):
         )
 
 
-@pytest.mark.parametrize("raw", [b'{"version":1,"version":1}', b"NaN", b"\xff", b" " * 65537])
+@pytest.mark.parametrize(
+    "raw",
+    [b'{"version":1,"version":1}', b"NaN", b"\xff", b" " * 65537],
+    ids=["duplicate-key", "nan", "invalid-utf8", "oversized"],
+)
 def test_malformed_response_refused(home, raw):
     record = _prepared()
     with pytest.raises(JudgmentTransportError):

@@ -3,6 +3,7 @@
 import errno
 import hashlib
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -98,7 +99,8 @@ def test_private_records_and_distinct_new_identities(home):
     assert first.payload_json == second.payload_json
     path = records._record_path(first.scope)
     assert path.is_relative_to(home / "submission-records" / "share")
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows does not report POSIX permission bits
+        assert path.stat().st_mode & 0o777 == 0o600
     assert records.list_share_submissions(PROJECT, USER) == (first, second, changed)
     assert list_submissions(PROJECT, USER) == ()
 
@@ -463,15 +465,17 @@ def test_durable_send_and_receipt_barriers(home, monkeypatch):
         original(fd)
         events.append("file" if stat.S_ISREG(records.os.fstat(fd).st_mode) else "directory")
 
+    flushed = ["file"] if os.name == "nt" else ["file", "directory"]
+
     def send(saved):
-        assert events[-2:] == ["file", "directory"]
+        assert events[-len(flushed) :] == flushed
         assert records.read_share_submission(record.scope) == saved
         events.append("send")
         return _result(record)
 
     monkeypatch.setattr(records.os, "fsync", sync)
     assert submission.submit_share(record.scope, Mock(submit=send)).status == "committed"
-    assert events[-2:] == ["file", "directory"]
+    assert events[-len(flushed) :] == flushed
     assert events.count("send") == 1
 
 
@@ -571,7 +575,7 @@ def test_share_modules_have_only_typed_write_consumers():
             else:
                 continue
             if imports & modules:
-                found.append(str(path.relative_to(root)))
+                found.append(path.relative_to(root).as_posix())
     assert sorted(found) == ["sync/share_writes.py"] * 4 + ["sync/write_failures.py"] * 2
 
 

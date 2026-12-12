@@ -291,7 +291,23 @@ jobs:
           packages/nauro/tests/test_sync/test_push_admission.py
           packages/nauro/tests/test_sync/test_pull_admission.py
           packages/nauro/tests/test_sync/test_read_admission.py
-          packages/nauro/tests/test_sync/test_restore_admission.py -v --tb=short
+          packages/nauro/tests/test_sync/test_restore_admission.py
+          packages/nauro/tests/test_judgment_submission.py
+          packages/nauro/tests/test_judgment_transport.py
+          packages/nauro/tests/test_question_submission.py
+          packages/nauro/tests/test_question_responses.py
+          packages/nauro/tests/test_question_session_auth.py
+          packages/nauro/tests/test_share_submission.py
+          packages/nauro/tests/test_share_responses.py
+          packages/nauro/tests/test_share_session_auth.py
+          packages/nauro/tests/test_stack_submission.py
+          packages/nauro/tests/test_stack_responses.py
+          packages/nauro/tests/test_stack_session_auth.py
+          packages/nauro/tests/test_state_submission.py
+          packages/nauro/tests/test_state_responses.py
+          packages/nauro/tests/test_generation_write_delivery.py
+          packages/nauro/tests/test_generation_decision_routing.py
+          packages/nauro/tests/test_submission_records_windows.py -v --tb=short
 
   test-sync-path-admission-windows-python310:
     runs-on: windows-latest
