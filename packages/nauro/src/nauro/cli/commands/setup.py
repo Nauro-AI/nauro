@@ -51,15 +51,12 @@ def _echo_report(
     *,
     remove: bool,
     report_noop_removal: bool = False,
-    noop_removal_header: str | None = None,
 ) -> None:
     """Echo a header that reflects the finished work, then the outcomes; exit 1 on failure.
     ``target`` is the phrase after "Nauro", such as "for project 'x'"."""
     if remove:
         if report_noop_removal and all(is_nothing_to_remove(o) for o in outcomes):
-            if noop_removal_header is None:
-                raise ValueError("noop_removal_header is required when reporting no-op removals")
-            header = f"{noop_removal_header} {target}:"
+            header = f"Nothing to remove {target}:"
         else:
             header = f"Removed Nauro {target}:"
     elif any(is_failure(outcome) for outcome in outcomes):
@@ -106,7 +103,6 @@ def claude_code(
         f"for project '{project_name}'",
         remove=remove,
         report_noop_removal=True,
-        noop_removal_header="Nothing to remove",
     )
 
     if not remove:
@@ -146,7 +142,6 @@ def cursor(
         f"(Cursor) for project '{project_name}'",
         remove=remove,
         report_noop_removal=True,
-        noop_removal_header="Nothing to remove",
     )
 
     if not remove:
