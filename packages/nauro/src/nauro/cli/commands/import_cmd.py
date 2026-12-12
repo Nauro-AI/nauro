@@ -5,9 +5,10 @@ v1 supports two import sources:
   --adr <path>          Migrate Architecture Decision Records (NNN-title.md files)
 """
 
+import enum
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import typer
 from nauro_core.constants import MAX_TITLE_LENGTH, STATE_CURRENT_FILENAME
@@ -19,6 +20,7 @@ from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
 from nauro.constants import DECISIONS_DIR, PROJECT_MD, STACK_MD
 from nauro.store.decision_lock import decision_write_lock
+from nauro.store.decision_titles import find_active_decision_by_title
 from nauro.store.filesystem_store import FilesystemStore
 from nauro.store.journal import record_event
 from nauro.store.store_lock import store_write_lock
@@ -60,13 +62,28 @@ def _decision_exists(store: FilesystemStore, title: str, rationale: str) -> bool
     )
 
 
+class _ImportOutcome(str, enum.Enum):
+    """What one decision import did, so each caller can phrase its own report."""
+
+    written = "written"
+    duplicate_content = "duplicate_content"
+    duplicate_title = "duplicate_title"
+
+
+class _ImportResult(NamedTuple):
+    """The outcome of one import, plus the blocking decision's number on a title clash."""
+
+    outcome: _ImportOutcome
+    existing_number: int | None = None
+
+
 def _import_append_decision(
     store_path: Path,
     title: str,
     rationale: str | None = None,
     rejected: list[dict] | None = None,
     confidence: str = "medium",
-) -> bool:
+) -> _ImportResult:
     """Adapter for the import paths: write a decision via the kernel if not already present."""
     proposal = {
         "title": title,
@@ -74,11 +91,14 @@ def _import_append_decision(
         "rejected": rejected,
         "confidence": confidence,
     }
-    # Hold the allocation lock across the duplicate check, number allocation, and write.
+    # Hold the allocation lock across the duplicate checks, number allocation, and write.
     with decision_write_lock(store_path):
         store = FilesystemStore(store_path)
         if _decision_exists(store, title, rationale or title):
-            return False
+            return _ImportResult(_ImportOutcome.duplicate_content)
+        clash = find_active_decision_by_title(store, title)
+        if clash is not None:
+            return _ImportResult(_ImportOutcome.duplicate_title, clash.decision.num)
         decision_id = _write_decision_direct(store, proposal)
     record_event(
         store_path,
@@ -89,7 +109,7 @@ def _import_append_decision(
         origin_factory=cli_origin,
         decision_id=decision_id,
     )
-    return True
+    return _ImportResult(_ImportOutcome.written)
 
 
 def _journal_import_merge(store_path: Path, target: str, content: str) -> None:
@@ -154,7 +174,9 @@ def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, int]:
         log_text = _read(decision_log)
         parsed_blocks = _parse_decision_blocks(log_text)
         for title, rationale in parsed_blocks:
-            if _import_append_decision(store_path, title, rationale=rationale):
+            if _import_append_decision(store_path, title, rationale=rationale).outcome is (
+                _ImportOutcome.written
+            ):
                 counts["decisions"] += 1
         if not parsed_blocks and log_text.strip():
             counts["decisionlog_unparsed"] = 1
@@ -285,7 +307,9 @@ def _parse_and_import_decisions(content: str, store_path: Path) -> int:
     """Parse decision blocks from decisionLog.md and create decision files."""
     count = 0
     for title, rationale in _parse_decision_blocks(content):
-        if _import_append_decision(store_path, title, rationale=rationale):
+        if _import_append_decision(store_path, title, rationale=rationale).outcome is (
+            _ImportOutcome.written
+        ):
             count += 1
     return count
 
@@ -313,6 +337,13 @@ def _list_adr_files(adr_dir: Path) -> tuple[list[tuple[int, Path]], list[str]]:
             ignored_files.append(md_file.name)
     adr_files.sort(key=lambda x: x[0])
     return adr_files, ignored_files
+
+
+def _skip_reason(result: _ImportResult) -> str:
+    """Name why an ADR import was skipped, after the file name in the report."""
+    if result.outcome is _ImportOutcome.duplicate_title:
+        return f"an active decision already has this title: D{result.existing_number}"
+    return "already in store"
 
 
 def _import_adrs(
@@ -364,19 +395,20 @@ def _import_adrs(
         else:
             structured_rejected = _legacy_structured_rejected(content)
 
-        if _import_append_decision(
+        result = _import_append_decision(
             store_path,
             title=title,
             rationale=rationale,
             rejected=structured_rejected,
             confidence=confidence,
-        ):
+        )
+        if result.outcome is _ImportOutcome.written:
             counts["imported"] += 1
             if not_utf8:
                 replaced_files.append(adr_path.name)
         else:
             counts["skipped"] += 1
-            skipped_reasons.append(f"{adr_path.name}: already in store")
+            skipped_reasons.append(f"{adr_path.name}: {_skip_reason(result)}")
 
     counts["_skipped_reasons"] = skipped_reasons
     if ignored_files:
