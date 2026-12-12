@@ -8,7 +8,19 @@ import os
 import pytest
 from nauro_core.operations.commit_plan import canonical_judgment_payload_bytes
 
-from nauro.store import submission_records as records
+from nauro.store import (
+    question_records,
+    share_records,
+    stack_records,
+    state_records,
+)
+from nauro.store import (
+    submission_records as records,
+)
+from tests.test_question_submission import question_payload
+from tests.test_share_submission import share_payload
+from tests.test_stack_submission import stack_payload
+from tests.test_state_submission import state_payload
 
 PROJECT = "01K00000000000000000000001"
 USER = "01K00000000000000000000002"
@@ -101,3 +113,51 @@ def test_write_moves_the_record_through_durable_rename(home, monkeypatch):
     assert (destination, replace) == (path, True)
     assert not source.exists()
     assert records.read_submission(record.scope) == record
+
+
+@pytest.mark.parametrize(
+    ("module", "prepare"),
+    [
+        (
+            question_records,
+            lambda: question_records.prepare_question_submission(
+                PROJECT, USER, question_payload("Question?")
+            ),
+        ),
+        (
+            share_records,
+            lambda: share_records.prepare_share_submission(
+                PROJECT, USER, share_payload("brief", "Frozen share", "brief", "Exact context")
+            ),
+        ),
+        (
+            stack_records,
+            lambda: stack_records.prepare_stack_submission(
+                PROJECT, USER, stack_payload("Frozen stack", "a" * 64)
+            ),
+        ),
+        (
+            state_records,
+            lambda: state_records.prepare_state_submission(
+                PROJECT, USER, state_payload("Frozen state", None)
+            ),
+        ),
+    ],
+)
+def test_other_record_types_move_through_durable_rename(home, monkeypatch, module, prepare):
+    calls = []
+
+    def rename(source, destination, *, replace=True):
+        calls.append((source, destination, replace))
+        os.replace(source, destination)
+
+    monkeypatch.setattr(module.durability, "durable_rename", rename)
+
+    record = prepare()
+
+    path = module._record_path(record.scope)
+    assert len(calls) == 1
+    source, destination, replace = calls[0]
+    assert source.parent == path.parent
+    assert (destination, replace) == (path, True)
+    assert not source.exists()

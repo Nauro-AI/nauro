@@ -27,6 +27,7 @@ from pydantic import (
     model_validator,
 )
 
+from nauro.store import _platform_durability as durability
 from nauro.store.home import nauro_home
 from nauro.store.state_contract import (
     ClosedModel,
@@ -207,7 +208,7 @@ def _write(record: StateSubmission) -> None:
             handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        durability.durable_rename(temporary, path)
         _directory_sync(path.parent)
     finally:
         temporary.unlink(missing_ok=True)
