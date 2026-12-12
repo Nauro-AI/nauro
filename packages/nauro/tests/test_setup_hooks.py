@@ -1267,6 +1267,9 @@ def test_setup_all_remove_cleans_existing_hooks_without_with_hooks(tmp_path: Pat
 
 
 def test_setup_repairs_an_unquoted_hook_path(tmp_path: Path, monkeypatch):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
     repo, _store = _make_project(tmp_path)
     monkeypatch.chdir(repo)
     settings_path = repo / ".claude" / "settings.local.json"
@@ -1352,6 +1355,9 @@ def test_setup_healthy_hook_entry_stays_byte_identical(tmp_path: Path, monkeypat
 
 
 def test_setup_after_repair_second_run_reports_already_present(tmp_path: Path, monkeypatch):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
     repo, _store = _make_project(tmp_path)
     monkeypatch.chdir(repo)
     settings_path = repo / ".claude" / "settings.local.json"
@@ -1407,10 +1413,52 @@ def test_repair_hook_leaves_broken_shape_unchanged_on_windows(monkeypatch):
         }
     }
     before = json.loads(json.dumps(raw))
-    monkeypatch.setattr(os, "name", "nt")
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="nt"))
 
     assert _repair_nauro_hook(raw) is False
     assert raw == before
+
+
+def test_repair_hook_leaves_user_command_with_marker_alone(monkeypatch):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    raw = {
+        "hooks": {
+            "UserPromptSubmit": [
+                {"hooks": [{"type": "command", "command": 'echo "hook user-prompt-submit"'}]}
+            ]
+        }
+    }
+    before = json.loads(json.dumps(raw))
+
+    assert _repair_nauro_hook(raw) is False
+    assert raw == before
+
+
+def test_repair_hook_skips_non_list_hooks_value(monkeypatch):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    raw = {
+        "hooks": {
+            "UserPromptSubmit": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "'/opt/my bin/nauro' hook user-prompt-submit",
+                        }
+                    ]
+                },
+                {"hooks": 1},
+            ]
+        }
+    }
+
+    assert _repair_nauro_hook(raw) is False
 
 
 def test_is_nauro_hook_matches_regardless_of_entrypoint_name():

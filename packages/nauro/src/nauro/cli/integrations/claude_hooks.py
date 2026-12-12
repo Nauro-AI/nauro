@@ -204,11 +204,20 @@ def _repair_nauro_hook(raw: dict) -> bool:
     for matcher in raw.get("hooks", {}).get(HOOK_EVENT_NAME, []):
         if not isinstance(matcher, dict):
             continue
-        for hook in matcher.get("hooks") or []:
+        hooks = matcher.get("hooks")
+        if not isinstance(hooks, list):
+            continue
+        for hook in hooks:
             if not _is_nauro_hook(hook):
                 continue
+            command = hook["command"]
+            if not command.endswith(" hook user-prompt-submit"):
+                continue
+            head = command[: -len(" hook user-prompt-submit")]
+            if not (head.endswith("nauro") or head.endswith("nauro.exe")):
+                continue
             try:
-                parts = shlex.split(hook["command"])
+                parts = shlex.split(command)
             except ValueError:
                 parts = []
             if len(parts) == 3 and parts[1:] == ["hook", "user-prompt-submit"]:
@@ -228,14 +237,9 @@ def _add_hook_entry(settings_path: Path, raw: dict, repo: Path) -> ClaudeHookOut
             return ClaudeHookOutcome(ClaudeHookKind.HOOKS_NOT_OBJECT, repo)
         return ClaudeHookOutcome(ClaudeHookKind.EVENT_NOT_ARRAY, repo)
 
-    # Idempotent: if any matcher already carries a nauro hook, do nothing
-    # beyond the legacy strip and the ignore entry, both of which must not
-    # depend on a content change (a repo wired by an older run can be
-    # byte-identical yet still unignored).
+    # Already present: the file is rewritten only to repair an unquoted-path
+    # nauro entry; the legacy strip and ignore entry run either way.
     if _has_nauro_hook(settings):
-        # An older entry can hold an unquoted path with a space, which no
-        # longer splits into the three parts the hook needs, so repair that
-        # shape. A healthy entry is left exactly as it is.
         if not _repair_nauro_hook(raw):
             shared = _strip_hook_from_file(_settings_shared_path(repo))
             return ClaudeHookOutcome(
