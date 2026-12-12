@@ -3,8 +3,8 @@
 Reads the local store and reports structural defects in the decision set:
 unparseable decision files, dangling or cyclic supersession refs, status
 contradictions, duplicate decision numbers, and duplicate active titles. It
-exits 0 whether or not it finds defects, since a defect is information, not a
-failed command; only a replica whose generation cannot be read exits 1.
+exits 0 when the check completes, even when it finds defects.
+It exits 1 when the project cannot be resolved or a replica cannot be read.
 
 Supersede backref orphans get their own section and their own count: they are
 repairable rather than blocking, and the section names the route: ``nauro
