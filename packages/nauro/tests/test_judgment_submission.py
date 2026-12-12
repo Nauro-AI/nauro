@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -73,7 +74,8 @@ def test_record_is_private_and_outside_sync_root(home):
     record = _prepared()
     path = records._record_path(record.scope)
     assert path.is_relative_to(home / "submission-records")
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows does not report POSIX permission bits
+        assert path.stat().st_mode & 0o777 == 0o600
     assert not (home / "projects").exists()
     assert records.read_submission(record.scope) == record
     assert records.list_submissions(PROJECT, USER) == (record,)
@@ -96,10 +98,14 @@ def test_send_observes_durable_uncertain_state(home, monkeypatch):
         real_sync(fd)
         events.append("sync")
 
+    # durable_rename writes through on Windows, so there is no directory fsync
+    # there: one sync for the file, two on POSIX.
+    expected_syncs = ["sync"] if os.name == "nt" else ["sync", "sync"]
+
     def send(saved):
         assert saved.phase == "uncertain"
         assert records.read_submission(record.scope) == saved
-        assert events[-2:] == ["sync", "sync"]
+        assert events[-len(expected_syncs) :] == expected_syncs
         events.append("send")
         return _result(saved)
 
@@ -108,7 +114,7 @@ def test_send_observes_durable_uncertain_state(home, monkeypatch):
     result = submission.submit_judgment(record.scope, transport)
     assert result == _result(record)
     assert records.read_submission(record.scope).phase == "resolved"
-    assert events[-2:] == ["sync", "sync"]
+    assert events[-len(expected_syncs) :] == expected_syncs
     assert events.count("send") == 1
 
 

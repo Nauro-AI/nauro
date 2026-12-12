@@ -3,6 +3,7 @@
 import ast
 import errno
 import json
+import os
 import stat
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -102,7 +103,8 @@ def test_distinct_identities_and_separate_discovery(home):
     assert records.list_question_submissions(PROJECT, USER) == (first, second, resolution)
     assert list_submissions(PROJECT, USER) == ()
     assert list_state_submissions(PROJECT, USER) == ()
-    assert records._record_path(first.scope).stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows does not report POSIX permission bits
+        assert records._record_path(first.scope).stat().st_mode & 0o777 == 0o600
 
 
 def test_observation_is_not_cached_as_completion(home):
@@ -277,7 +279,7 @@ def test_question_modules_have_only_named_production_consumers():
             else:
                 continue
             if names & modules:
-                found.append(str(path.relative_to(root)))
+                found.append(path.relative_to(root).as_posix())
     assert sorted(found) == [
         "sync/question_writes.py",
         "sync/question_writes.py",
