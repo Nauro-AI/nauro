@@ -87,6 +87,9 @@ def note(
         raise typer.Exit(1)
 
     is_question = question or (text.rstrip().endswith("?") and not decision)
+    if not is_question and rationale is not None and not rationale.strip():
+        rationale = None
+
     if not is_question and len(text) > MAX_TITLE_LENGTH:
         typer.echo(
             f"Decision title exceeds maximum length of {MAX_TITLE_LENGTH} characters "
