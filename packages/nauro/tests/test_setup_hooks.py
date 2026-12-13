@@ -1073,6 +1073,44 @@ def test_setup_claude_code_with_hooks(tmp_path: Path, monkeypatch):
     assert len(_nauro_entries(settings)) == 1
 
 
+def test_setup_claude_code_skips_malformed_matcher(tmp_path: Path, monkeypatch):
+    repo, _store = _make_project(tmp_path)
+    monkeypatch.chdir(repo)
+    local = _settings(repo)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text(json.dumps({"hooks": {HOOK_EVENT_NAME: [{"hooks": 1}]}}), encoding="utf-8")
+
+    result = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+    assert result.exit_code == 0, result.output
+    assert "wrote nauro hook" in result.output
+    matchers = json.loads(local.read_text(encoding="utf-8"))["hooks"][HOOK_EVENT_NAME]
+    assert matchers[0] == {"hooks": 1}
+    assert HOOK_SUBCOMMAND in matchers[1]["hooks"][0]["command"]
+
+
+def test_setup_claude_code_finds_hook_after_malformed_matcher(tmp_path: Path, monkeypatch):
+    repo, _store = _make_project(tmp_path)
+    monkeypatch.chdir(repo)
+    local = _settings(repo)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    original = json.dumps(
+        {
+            "hooks": {
+                HOOK_EVENT_NAME: [
+                    {"hooks": 1},
+                    {"hooks": [{"command": f"nauro {HOOK_SUBCOMMAND}"}]},
+                ]
+            }
+        }
+    )
+    local.write_text(original, encoding="utf-8")
+
+    result = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+    assert result.exit_code == 0, result.output
+    assert "nauro hook already present" in result.output
+    assert local.read_text(encoding="utf-8") == original
+
+
 def test_setup_claude_code_without_hooks_writes_no_settings(tmp_path: Path, monkeypatch):
     """Without --with-hooks, neither Claude settings layer is written."""
     repo, _store = _make_project(tmp_path)
