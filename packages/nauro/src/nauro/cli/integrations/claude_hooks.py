@@ -189,7 +189,10 @@ def _has_nauro_hook(settings: ClaudeHookSettings) -> bool:
     for matcher in settings.hooks.user_prompt_submit:
         if not isinstance(matcher, dict):
             continue
-        for entry in matcher.get("hooks") or []:
+        entries = matcher.get("hooks")
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
             if _is_nauro_hook(entry):
                 return True
     return False
