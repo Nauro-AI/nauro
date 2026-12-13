@@ -248,6 +248,24 @@ def test_configure_codex_remove_surfaces_parse_error(tmp_path: Path):
     assert msg.config_path == config_path
 
 
+_DUPLICATE_KEY_CONFIG = b'[mcp_servers.nauro]\ncommand = "a"\ncommand = "b"\n'
+
+
+@pytest.mark.parametrize("remove", [False, True])
+def test_configure_codex_surfaces_duplicate_key_as_parse_error(tmp_path: Path, remove: bool):
+    """A duplicate key is TOML that cannot be parsed: reported, file left byte-identical."""
+    config_path = tmp_path / ".codex" / "config.toml"
+    config_path.parent.mkdir()
+    config_path.write_bytes(_DUPLICATE_KEY_CONFIG)
+
+    msg = _configure_codex(remove=remove, config_path=config_path)
+
+    assert msg.kind is CodexConfigKind.PARSE_ERROR_TOML
+    assert msg.config_path == config_path
+    assert msg.detail == 'Key "command" already exists.'
+    assert config_path.read_bytes() == _DUPLICATE_KEY_CONFIG
+
+
 # ─── claude-code regression ──────────────────────────────────────────────────
 
 

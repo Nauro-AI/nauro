@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import tomlkit
-from tomlkit.exceptions import ParseError as TOMLParseError
+from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import InlineTable
 
 from nauro.cli.integrations.codex_home import codex_home
@@ -150,7 +150,7 @@ def _edit_codex_config(
             document = tomlkit.parse(original.decode("utf-8"))
         except UnicodeDecodeError:
             return CodexConfigOutcome(CodexConfigKind.PARSE_ERROR_UTF8, config_path)
-        except TOMLParseError as exc:
+        except TOMLKitError as exc:
             return CodexConfigOutcome(
                 CodexConfigKind.PARSE_ERROR_TOML, config_path, detail=str(exc)
             )
