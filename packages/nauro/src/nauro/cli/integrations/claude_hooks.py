@@ -214,7 +214,7 @@ def _repair_nauro_hook(raw: dict) -> bool:
             if not command.endswith(" hook user-prompt-submit"):
                 continue
             head = command[: -len(" hook user-prompt-submit")]
-            if not (head.endswith("nauro") or head.endswith("nauro.exe")):
+            if head != _find_nauro_command():
                 continue
             try:
                 parts = shlex.split(command)

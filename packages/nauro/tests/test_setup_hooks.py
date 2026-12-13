@@ -1270,6 +1270,7 @@ def test_setup_repairs_an_unquoted_hook_path(tmp_path: Path, monkeypatch):
     import nauro.cli.integrations.claude_hooks as claude_hooks_mod
 
     monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
     repo, _store = _make_project(tmp_path)
     monkeypatch.chdir(repo)
     settings_path = repo / ".claude" / "settings.local.json"
@@ -1319,7 +1320,20 @@ def test_setup_repairs_an_unquoted_hook_path(tmp_path: Path, monkeypatch):
     assert settings["model"] == "keep-me"
 
 
-def test_setup_healthy_hook_entry_stays_byte_identical(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize(
+    "command,found_path",
+    [
+        ("'/opt/my bin/nauro' hook user-prompt-submit", "/opt/my bin/nauro"),
+        ("/usr/local/bin/nauro hook user-prompt-submit", "/usr/local/bin/nauro"),
+    ],
+)
+def test_setup_healthy_hook_entry_stays_byte_identical(
+    tmp_path: Path, monkeypatch, command, found_path
+):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: found_path)
     repo, _store = _make_project(tmp_path)
     monkeypatch.chdir(repo)
     settings_path = repo / ".claude" / "settings.local.json"
@@ -1333,7 +1347,7 @@ def test_setup_healthy_hook_entry_stays_byte_identical(tmp_path: Path, monkeypat
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "'/opt/my bin/nauro' hook user-prompt-submit",
+                                    "command": command,
                                     "timeout": 3,
                                 }
                             ]
@@ -1358,6 +1372,7 @@ def test_setup_after_repair_second_run_reports_already_present(tmp_path: Path, m
     import nauro.cli.integrations.claude_hooks as claude_hooks_mod
 
     monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
     repo, _store = _make_project(tmp_path)
     monkeypatch.chdir(repo)
     settings_path = repo / ".claude" / "settings.local.json"
@@ -1421,17 +1436,20 @@ def test_repair_hook_leaves_broken_shape_unchanged_on_windows(monkeypatch):
     assert raw == before
 
 
-def test_repair_hook_leaves_user_command_with_marker_alone(monkeypatch):
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "hook user-prompt-submit"',
+        "echo nauro hook user-prompt-submit",
+        "echo /usr/local/bin/nauro hook user-prompt-submit",
+    ],
+)
+def test_repair_hook_leaves_user_command_with_marker_alone(monkeypatch, command):
     import nauro.cli.integrations.claude_hooks as claude_hooks_mod
 
     monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
-    raw = {
-        "hooks": {
-            "UserPromptSubmit": [
-                {"hooks": [{"type": "command", "command": 'echo "hook user-prompt-submit"'}]}
-            ]
-        }
-    }
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/usr/local/bin/nauro")
+    raw = {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": command}]}]}}
     before = json.loads(json.dumps(raw))
 
     assert _repair_nauro_hook(raw) is False
@@ -1442,6 +1460,7 @@ def test_repair_hook_skips_non_list_hooks_value(monkeypatch):
     import nauro.cli.integrations.claude_hooks as claude_hooks_mod
 
     monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
     raw = {
         "hooks": {
             "UserPromptSubmit": [
