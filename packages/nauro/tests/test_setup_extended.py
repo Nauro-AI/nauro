@@ -17,11 +17,14 @@ from nauro.cli.integrations.cursor import configure_cursor
 from nauro.cli.integrations.skills import _remove_bundled_skill, materialize_skills_cursor_for_repo
 from nauro.cli.main import app
 from nauro.cli.nauro_command import _find_nauro_command
+from nauro.setup.git_hygiene import GitIgnoreKind, GitIgnoreResult
 from nauro.setup.outcomes import (
     ClaudeUserConfigKind,
     CodexConfigKind,
     JsonMcpKind,
+    JsonMcpOutcome,
     SkillKind,
+    is_nothing_to_remove,
 )
 from nauro.store.registry import register_project_v2
 from nauro.templates.scaffolds import scaffold_project_store
@@ -1217,3 +1220,28 @@ def test_setup_all_merges_into_existing_mcp_configs(tmp_path: Path, monkeypatch)
         codex = tomllib.load(f)
     assert "other" in codex["mcp_servers"]
     assert "nauro" in codex["mcp_servers"]
+
+
+# ─── remove-report classification ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("gitignore", "expected"),
+    [
+        (None, True),
+        (GitIgnoreResult(GitIgnoreKind.REMOVED_ENTRY, ".mcp.json"), False),
+        (GitIgnoreResult(GitIgnoreKind.REMOVED_BLOCK, ".mcp.json"), False),
+        (GitIgnoreResult(GitIgnoreKind.REFUSED_UNREADABLE, ".mcp.json"), True),
+    ],
+)
+def test_is_nothing_to_remove_accounts_for_gitignore_removal(
+    gitignore: GitIgnoreResult | None, expected: bool
+):
+    """A gitignore removal is a removal; a gitignore warning is not."""
+    outcome = JsonMcpOutcome(
+        JsonMcpKind.NOTHING_TO_REMOVE,
+        Path("/repo"),
+        ".mcp.json",
+        gitignore=gitignore,
+    )
+    assert is_nothing_to_remove(outcome) is expected

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
 
-from nauro.setup.git_hygiene import GitIgnoreResult
+from nauro.setup.git_hygiene import GitIgnoreKind, GitIgnoreResult
 from nauro.store._atomic import is_tmp_sibling
 from nauro.store.write_safety import SymlinkRefusal, UserSymlinkRefusal
 
@@ -348,10 +348,24 @@ def is_failure(outcome: ArtifactOutcome) -> bool:
     return outcome.kind in _FAILED_KINDS
 
 
+_GITIGNORE_REMOVAL_KINDS: frozenset[GitIgnoreKind] = frozenset(
+    {GitIgnoreKind.REMOVED_ENTRY, GitIgnoreKind.REMOVED_BLOCK}
+)
+
+_GITIGNORE_CARRYING_OUTCOMES = JsonMcpOutcome | ClaudeHookOutcome | CodexHookOutcome
+
+
+def _removed_gitignore_entry(outcome: ArtifactOutcome) -> bool:
+    """Whether ``outcome`` also dropped a managed entry from ``.gitignore``."""
+    if not isinstance(outcome, _GITIGNORE_CARRYING_OUTCOMES):
+        return False
+    return outcome.gitignore is not None and outcome.gitignore.kind in _GITIGNORE_REMOVAL_KINDS
+
+
 def is_nothing_to_remove(outcome: ArtifactOutcome) -> bool:
     """Whether ``outcome`` is informational text or reports no removal."""
     if isinstance(outcome, RawLine):
         return True
     if isinstance(outcome, CursorSkippedOutcome):
         return False
-    return outcome.kind in _NOTHING_TO_REMOVE_KINDS
+    return outcome.kind in _NOTHING_TO_REMOVE_KINDS and not _removed_gitignore_entry(outcome)
