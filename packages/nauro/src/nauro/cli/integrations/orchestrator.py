@@ -163,6 +163,24 @@ def cursor_surfaces(
     return outcomes
 
 
+def _preserved_codex_line(config_path: Path, registered: set[str] | None) -> RawLine:
+    """The line reporting a shared Codex entry kept for other projects."""
+    registered_count = len(registered) if registered is not None else 0
+    count_phrase = (
+        "1 nauro project" if registered_count == 1 else f"{registered_count} nauro projects"
+    )
+    evidence = (
+        f"{count_phrase} registered"
+        if registered is not None
+        else "registry evidence is unreadable"
+    )
+    return RawLine(
+        f"Codex: preserved nauro entry in {config_path} ({evidence}; "
+        "run 'nauro setup all --remove' on the last project to clear this "
+        "user-global entry)"
+    )
+
+
 def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     """Wire the user-global Codex MCP entry and per-repo Codex hooks.
     Resolves the project internally, since the Codex config is shared by every registered
@@ -183,7 +201,6 @@ def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     # last project goes through 'nauro setup all --remove'.
     registered = _registered_project_keys() if remove else set()
     if registered is None or registered:
-        registered_count = len(registered) if registered is not None else 0
         config_path = codex_config_path()
         try:
             entry_absent = read_codex_nauro_entry(config_path) is None
@@ -194,21 +211,7 @@ def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
         if entry_absent:
             outcomes.append(CodexConfigOutcome(CodexConfigKind.NOTHING_TO_REMOVE, config_path))
         else:
-            count_phrase = (
-                "1 nauro project" if registered_count == 1 else f"{registered_count} nauro projects"
-            )
-            evidence = (
-                f"{count_phrase} registered"
-                if registered is not None
-                else "registry evidence is unreadable"
-            )
-            outcomes.append(
-                RawLine(
-                    f"Codex: preserved nauro entry in {config_path} ({evidence}; "
-                    "run 'nauro setup all --remove' on the last project to clear this "
-                    "user-global entry)"
-                )
-            )
+            outcomes.append(_preserved_codex_line(config_path, registered))
     else:
         outcomes.append(_configure_codex(remove=remove))
 
