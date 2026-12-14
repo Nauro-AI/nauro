@@ -38,6 +38,7 @@ from nauro.setup.outcomes import (
     SkillKind,
     SkillOutcome,
     WriteFailure,
+    is_nothing_to_remove,
 )
 from nauro.setup.render import render
 from nauro.store.write_safety import SymlinkRefusal, UserSymlinkRefusal
@@ -704,3 +705,60 @@ UNRENDERABLE = [
 def test_render_unknown_kind_raises(outcome):
     with pytest.raises(TypeError):
         render(outcome)
+
+
+# ``is_nothing_to_remove`` picks the remove header. A NOTHING_TO_REMOVE outcome
+# that still removed the managed .gitignore entry is a removal; a .gitignore
+# warning or a no-op .gitignore result is not.
+NOTHING_TO_REMOVE_CASES = [
+    (JsonMcpOutcome(JsonMcpKind.NOTHING_TO_REMOVE, REPO, ".mcp.json"), True),
+    (
+        JsonMcpOutcome(
+            JsonMcpKind.NOTHING_TO_REMOVE,
+            REPO,
+            ".mcp.json",
+            gitignore=GitIgnoreResult(GitIgnoreKind.NOTHING_TO_REMOVE, ".mcp.json"),
+        ),
+        True,
+    ),
+    (
+        JsonMcpOutcome(
+            JsonMcpKind.NOTHING_TO_REMOVE,
+            REPO,
+            ".mcp.json",
+            gitignore=GitIgnoreResult(GitIgnoreKind.REFUSED_UNREADABLE, ".mcp.json"),
+        ),
+        True,
+    ),
+    (
+        JsonMcpOutcome(
+            JsonMcpKind.NOTHING_TO_REMOVE,
+            REPO,
+            ".mcp.json",
+            gitignore=GitIgnoreResult(GitIgnoreKind.REMOVED_ENTRY, ".mcp.json"),
+        ),
+        False,
+    ),
+    (
+        JsonMcpOutcome(
+            JsonMcpKind.NOTHING_TO_REMOVE,
+            REPO,
+            ".mcp.json",
+            gitignore=GitIgnoreResult(GitIgnoreKind.REMOVED_BLOCK, ".mcp.json"),
+        ),
+        False,
+    ),
+    (
+        ClaudeHookOutcome(
+            ClaudeHookKind.NOTHING_TO_REMOVE,
+            REPO,
+            gitignore=GitIgnoreResult(GitIgnoreKind.REMOVED_ENTRY, ".claude/settings.local.json"),
+        ),
+        False,
+    ),
+]
+
+
+@pytest.mark.parametrize("outcome, expected", NOTHING_TO_REMOVE_CASES)
+def test_is_nothing_to_remove_counts_gitignore_removal(outcome, expected):
+    assert is_nothing_to_remove(outcome) is expected

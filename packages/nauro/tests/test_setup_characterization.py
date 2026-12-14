@@ -40,7 +40,7 @@ from nauro.cli.main import app
 from nauro.store.registry import register_project_v2
 from nauro.store.repo_config import save_repo_config
 from nauro.templates.scaffolds import scaffold_project_store
-from tests.conftest import normalize_transcript, snapshot_tree
+from tests.conftest import git_init, normalize_transcript, snapshot_tree
 
 pytestmark = [
     pytest.mark.skipif(
@@ -244,6 +244,32 @@ class TestClaudeCodeTranscripts:
             "Nothing to remove for project 'proj':\n"
             "\n"
             "  {TMP}/repo: no nauro entry to remove\n"
+            "\n"
+            "Hooks:\n"
+            "  {TMP}/repo: no nauro hook to remove\n"
+        )
+        assert result.stderr == ""
+
+    def test_remove_of_gitignore_entry_alone_reports_removed(self, tmp_path: Path, monkeypatch):
+        """Removing only the managed .gitignore line still counts as a removal.
+
+        After setup in a git repo, the nauro entry is gone from .mcp.json but
+        .gitignore still lists it. The header says Nauro was removed, matching
+        the gitignore line under it, not "Nothing to remove".
+        """
+        _, _, (repo,) = _register_project(tmp_path, monkeypatch)
+        git_init(repo)
+        assert runner.invoke(app, ["setup", "claude-code"]).exit_code == 0
+        (repo / ".mcp.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+
+        result = runner.invoke(app, ["setup", "claude-code", "--remove"])
+
+        assert result.exit_code == 0
+        assert _norm(result.stdout, tmp_path) == (
+            "Removed Nauro for project 'proj':\n"
+            "\n"
+            "  {TMP}/repo: no nauro entry to remove\n"
+            "    removed .mcp.json from .gitignore\n"
             "\n"
             "Hooks:\n"
             "  {TMP}/repo: no nauro hook to remove\n"
