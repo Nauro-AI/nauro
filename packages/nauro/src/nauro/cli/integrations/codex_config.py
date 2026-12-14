@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import tomlkit
-from tomlkit.exceptions import ParseError as TOMLParseError
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import InlineTable
 
@@ -119,14 +118,17 @@ def read_codex_nauro_entry(config_path: Path | None = None) -> _CodexNauroEntry 
     unreadable or unparsable file raises ``UnreadableFileError`` instead."""
     config_path = config_path or codex_config_path()
     try:
-        if find_file_symlink(config_path) is not None:
-            raise UnreadableFileError(config_path, "config file is a symlink")
-        document = tomlkit.parse(config_path.read_bytes().decode("utf-8"))
+        is_symlink = find_file_symlink(config_path) is not None
+        raw = None if is_symlink else config_path.read_bytes()
     except FileNotFoundError:
         return None
-    except UnreadableFileError:
-        raise
-    except (OSError, UnicodeDecodeError, TOMLKitError) as exc:
+    except OSError as exc:
+        raise UnreadableFileError(config_path, str(exc)) from exc
+    if is_symlink or raw is None:
+        raise UnreadableFileError(config_path, "config file is a symlink")
+    try:
+        document = tomlkit.parse(raw.decode("utf-8"))
+    except (UnicodeDecodeError, TOMLKitError, RecursionError) as exc:
         raise UnreadableFileError(config_path, str(exc)) from exc
     servers = document.get("mcp_servers")
     if not isinstance(servers, dict) or "nauro" not in servers:
@@ -172,7 +174,7 @@ def _edit_codex_config(
             document = tomlkit.parse(original.decode("utf-8"))
         except UnicodeDecodeError:
             return CodexConfigOutcome(CodexConfigKind.PARSE_ERROR_UTF8, config_path)
-        except TOMLParseError as exc:
+        except TOMLKitError as exc:
             return CodexConfigOutcome(
                 CodexConfigKind.PARSE_ERROR_TOML, config_path, detail=str(exc)
             )
