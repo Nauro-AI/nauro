@@ -181,6 +181,20 @@ def _preserved_codex_line(config_path: Path, registered: set[str] | None) -> Raw
     )
 
 
+def _codex_remove_outcome(registered: set[str] | None) -> ArtifactOutcome:
+    """Outcome for removing Codex wiring while other projects remain registered."""
+    config_path = codex_config_path()
+    try:
+        entry_absent = read_codex_nauro_entry(config_path) is None
+    except UnreadableFileError:
+        # Symlinked, unreadable or unparsable: unknown, so keep the
+        # preserved line rather than claim there is nothing to remove.
+        entry_absent = False
+    if entry_absent:
+        return CodexConfigOutcome(CodexConfigKind.NOTHING_TO_REMOVE, config_path)
+    return _preserved_codex_line(config_path, registered)
+
+
 def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     """Wire the user-global Codex MCP entry and per-repo Codex hooks.
     Resolves the project internally, since the Codex config is shared by every registered
@@ -201,17 +215,7 @@ def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     # last project goes through 'nauro setup all --remove'.
     registered = _registered_project_keys() if remove else set()
     if registered is None or registered:
-        config_path = codex_config_path()
-        try:
-            entry_absent = read_codex_nauro_entry(config_path) is None
-        except UnreadableFileError:
-            # Symlinked, unreadable or unparsable: unknown, so keep the
-            # preserved line rather than claim there is nothing to remove.
-            entry_absent = False
-        if entry_absent:
-            outcomes.append(CodexConfigOutcome(CodexConfigKind.NOTHING_TO_REMOVE, config_path))
-        else:
-            outcomes.append(_preserved_codex_line(config_path, registered))
+        outcomes.append(_codex_remove_outcome(registered))
     else:
         outcomes.append(_configure_codex(remove=remove))
 
