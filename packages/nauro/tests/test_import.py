@@ -996,6 +996,32 @@ def test_import_adr_empty_directory(scaffolded_store: Path, tmp_path: Path):
     assert len(decisions) == 1
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        "#\n\n## Context\n\nLocal only.\n",
+        "#   \n\nSome ordinary text.\n",
+    ],
+)
+def test_import_adr_empty_title_heading_is_skipped(
+    scaffolded_store: Path, tmp_path: Path, content: str
+):
+    """An empty '#' heading has no title; the next line is not promoted to one."""
+    adr_dir = tmp_path / "empty_title_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-empty.md").write_text(content, encoding="utf-8")
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {
+        "imported": 0,
+        "skipped": 1,
+        "_skipped_reasons": ["0001-empty.md: no title heading found"],
+    }
+    decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
+    assert len(decisions) == 1  # only the scaffold decision
+
+
 MADR_TEMPLATE_RATIONALE = (
     "Decisions are scattered across chat threads.\n\n"
     "Chosen option: MADR, because it is lightweight.\n\n"
