@@ -1431,6 +1431,7 @@ def test_repair_hook_leaves_broken_shape_unchanged_on_windows(monkeypatch):
     import nauro.cli.integrations.claude_hooks as claude_hooks_mod
 
     monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
 
     assert _repair_nauro_hook(raw) is False
     assert raw == before
