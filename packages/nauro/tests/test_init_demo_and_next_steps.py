@@ -13,6 +13,10 @@ CWD and NAURO_HOME are isolated to tmp_path by autouse conftest fixtures.
 
 from __future__ import annotations
 
+import json
+import shlex
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from nauro.cli.main import app
@@ -99,14 +103,24 @@ def test_plain_init_next_step_points_at_setup(tmp_path, monkeypatch):
     assert "capture the first snapshot" not in result.output
 
 
-def test_demo_next_step_points_at_check_decision(tmp_path, monkeypatch):
-    """--demo guides the user to try `nauro check-decision`."""
+def test_demo_next_step_runs_the_readme_example(tmp_path, monkeypatch):
+    """The printed command finds the decision the demo tells users to look for."""
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["init", "--demo"])
     assert result.exit_code == 0, result.output
-    assert "check-decision" in result.output
-    assert "surface related prior decisions" in result.output
+    readme = (Path(__file__).resolve().parents[3] / "README.md").read_text(encoding="utf-8")
+    (command,) = (
+        line for line in result.stdout.splitlines() if line.startswith("nauro check-decision ")
+    )
+    assert command in readme.splitlines()
+    assert "Envelope budgeting method" in result.stdout
+    assert "<approach>" not in result.stdout
     assert "conflict check" not in result.output
+
+    check = runner.invoke(app, shlex.split(command)[1:])
+    assert check.exit_code == 0, check.output
+    titles = [hit["title"] for hit in json.loads(check.stdout)["related_decisions"]]
+    assert "Envelope budgeting method" in titles
 
 
 # ── repeat-demo reset message ────────────────────────────────────────────────────
