@@ -149,6 +149,29 @@ def test_setup_remove_with_duplicate_codex_key_keeps_preserved_line(codex_profil
     assert not (home / ".codex").exists()
 
 
+def test_setup_remove_with_split_duplicate_key_keeps_preserved_line(codex_profile, tmp_path):
+    home, profile = codex_profile
+    _register_one_project(tmp_path)
+    profile.mkdir(parents=True)
+    config = profile / "config.toml"
+    config.write_text(
+        '[mcp_servers]
+nauro = {}
+[other]
+[mcp_servers.nauro]
+command = "x"
+', encoding="utf-8"
+    )
+    before = config.read_bytes()
+
+    result = runner.invoke(app, ["setup", "codex", "--remove"])
+
+    assert result.exit_code == 0, result.output
+    assert f"preserved nauro entry in {config}" in result.output
+    assert config.read_bytes() == before
+    assert not (home / ".codex").exists()
+
+
 def test_setup_remove_with_deeply_nested_codex_config_keeps_preserved_line(codex_profile, tmp_path):
     home, profile = codex_profile
     _register_one_project(tmp_path)
