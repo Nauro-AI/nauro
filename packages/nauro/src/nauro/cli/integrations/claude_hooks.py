@@ -198,6 +198,40 @@ def _has_nauro_hook(settings: ClaudeHookSettings) -> bool:
     return False
 
 
+def _repair_nauro_hook(raw: dict) -> bool:
+    """Repair a broken nauro hook command. Healthy entries and Windows stay untouched."""
+    if os.name == "nt":
+        return False
+    changed = False
+    replacement: str | None = None
+    for matcher in raw.get("hooks", {}).get(HOOK_EVENT_NAME, []):
+        if not isinstance(matcher, dict):
+            continue
+        hooks = matcher.get("hooks")
+        if not isinstance(hooks, list):
+            continue
+        for hook in hooks:
+            if not _is_nauro_hook(hook):
+                continue
+            command = hook["command"]
+            if not command.endswith(" hook user-prompt-submit"):
+                continue
+            head = command[: -len(" hook user-prompt-submit")]
+            if head != _find_nauro_command():
+                continue
+            try:
+                parts = shlex.split(command)
+            except ValueError:
+                parts = []
+            if len(parts) == 3 and parts[1:] == ["hook", "user-prompt-submit"]:
+                continue
+            if replacement is None:
+                replacement = _nauro_hook_entry()["command"]
+            hook["command"] = replacement
+            changed = True
+    return changed
+
+
 def _add_hook_entry(settings_path: Path, raw: dict, repo: Path) -> ClaudeHookOutcome:
     try:
         settings = _parse_hook_settings(raw)
@@ -206,25 +240,24 @@ def _add_hook_entry(settings_path: Path, raw: dict, repo: Path) -> ClaudeHookOut
             return ClaudeHookOutcome(ClaudeHookKind.HOOKS_NOT_OBJECT, repo)
         return ClaudeHookOutcome(ClaudeHookKind.EVENT_NOT_ARRAY, repo)
 
-    # Idempotent: if any matcher already carries a nauro hook, do nothing
-    # beyond the legacy strip and the ignore entry, both of which must not
-    # depend on a content change (a repo wired by an older run can be
-    # byte-identical yet still unignored).
+    # Already present: the file is rewritten only to repair an unquoted-path
+    # nauro entry; the legacy strip and ignore entry run either way.
     if _has_nauro_hook(settings):
-        shared = _strip_hook_from_file(_settings_shared_path(repo))
-        return ClaudeHookOutcome(
-            ClaudeHookKind.ALREADY_PRESENT,
-            repo,
-            gitignore=ensure_wiring_ignored(repo, SETTINGS_LOCAL_REL),
-            legacy_cleaned=shared is _SharedStrip.REMOVED,
-            shared_strip=_shared_strip_failure(shared),
+        if not _repair_nauro_hook(raw):
+            shared = _strip_hook_from_file(_settings_shared_path(repo))
+            return ClaudeHookOutcome(
+                ClaudeHookKind.ALREADY_PRESENT,
+                repo,
+                gitignore=ensure_wiring_ignored(repo, SETTINGS_LOCAL_REL),
+                legacy_cleaned=shared is _SharedStrip.REMOVED,
+                shared_strip=_shared_strip_failure(shared),
+            )
+    else:
+        # The parse guarantees hooks is absent or an object and UserPromptSubmit is
+        # absent or an array, so both setdefaults land on the right container type.
+        raw.setdefault("hooks", {}).setdefault(HOOK_EVENT_NAME, []).append(
+            {"hooks": [_nauro_hook_entry()]}
         )
-
-    # The parse guarantees hooks is absent or an object and UserPromptSubmit is
-    # absent or an array, so both setdefaults land on the right container type.
-    raw.setdefault("hooks", {}).setdefault(HOOK_EVENT_NAME, []).append(
-        {"hooks": [_nauro_hook_entry()]}
-    )
     write_json_config(settings_path, raw)
     # Strip the stale shared-layer entry only after the replacement is durably
     # on disk, so an interrupted run can never leave the repo with no hook.

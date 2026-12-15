@@ -21,6 +21,8 @@ from nauro.cli.integrations.claude_hooks import (
     HOOK_EVENT_NAME,
     HOOK_SUBCOMMAND,
     HOOK_TIMEOUT_SECONDS,
+    _nauro_hook_entry,
+    _repair_nauro_hook,
     materialize_hooks_claude_code,
 )
 from nauro.cli.integrations.codex_hooks import materialize_hooks_codex
@@ -1300,6 +1302,221 @@ def test_setup_all_remove_cleans_existing_hooks_without_with_hooks(tmp_path: Pat
 
     assert not _settings(repo).exists()
     assert not _codex_hooks(repo).exists()
+
+
+def test_setup_repairs_an_unquoted_hook_path(tmp_path: Path, monkeypatch):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
+    repo, _store = _make_project(tmp_path)
+    monkeypatch.chdir(repo)
+    settings_path = repo / ".claude" / "settings.local.json"
+    settings_path.parent.mkdir()
+    other_hook = {"type": "command", "command": "/bin/echo hi", "timeout": 5}
+    other_event = [{"hooks": [{"type": "command", "command": "/bin/echo stop"}]}]
+    settings_path.write_text(
+        json.dumps(
+            {
+                "model": "keep-me",
+                "hooks": {
+                    "UserPromptSubmit": [
+                        {
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": "/opt/my bin/nauro hook user-prompt-submit",
+                                    "timeout": 7,
+                                },
+                                other_hook,
+                            ]
+                        }
+                    ],
+                    "Stop": other_event,
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+
+    assert result.exit_code == 0, result.output
+    assert "wrote nauro hook" in result.output
+    settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    entries = _nauro_entries(settings)
+    assert len(entries) == 1
+    parts = shlex.split(entries[0]["command"])
+    assert len(parts) == 3
+    assert parts[1:] == ["hook", "user-prompt-submit"]
+    assert entries[0]["command"] == _nauro_hook_entry()["command"]
+    assert entries[0]["timeout"] == 7
+    hooks = settings["hooks"]
+    assert other_hook in hooks["UserPromptSubmit"][0]["hooks"]
+    assert hooks["Stop"] == other_event
+    assert settings["model"] == "keep-me"
+
+
+@pytest.mark.parametrize(
+    "command,found_path",
+    [
+        ("'/opt/my bin/nauro' hook user-prompt-submit", "/opt/my bin/nauro"),
+        ("/usr/local/bin/nauro hook user-prompt-submit", "/usr/local/bin/nauro"),
+    ],
+)
+def test_setup_healthy_hook_entry_stays_byte_identical(
+    tmp_path: Path, monkeypatch, command, found_path
+):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: found_path)
+    repo, _store = _make_project(tmp_path)
+    monkeypatch.chdir(repo)
+    settings_path = repo / ".claude" / "settings.local.json"
+    settings_path.parent.mkdir()
+    settings_path.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "UserPromptSubmit": [
+                        {
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": command,
+                                    "timeout": 3,
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    before = settings_path.read_bytes()
+
+    result = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+
+    assert result.exit_code == 0, result.output
+    assert "nauro hook already present" in result.output
+    assert settings_path.read_bytes() == before
+
+
+def test_setup_after_repair_second_run_reports_already_present(tmp_path: Path, monkeypatch):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
+    repo, _store = _make_project(tmp_path)
+    monkeypatch.chdir(repo)
+    settings_path = repo / ".claude" / "settings.local.json"
+    settings_path.parent.mkdir()
+    settings_path.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "UserPromptSubmit": [
+                        {
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": "/opt/my bin/nauro hook user-prompt-submit",
+                                    "timeout": 10,
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    first = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+    assert first.exit_code == 0, first.output
+    assert "wrote nauro hook" in first.output
+
+    second = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+
+    assert second.exit_code == 0, second.output
+    assert "nauro hook already present" in second.output
+    settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert len(_nauro_entries(settings)) == 1
+
+
+def test_repair_hook_leaves_broken_shape_unchanged_on_windows(monkeypatch):
+    raw = {
+        "hooks": {
+            "UserPromptSubmit": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "/opt/my bin/nauro hook user-prompt-submit",
+                            "timeout": 7,
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+    before = json.loads(json.dumps(raw))
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
+
+    assert _repair_nauro_hook(raw) is False
+    assert raw == before
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "hook user-prompt-submit"',
+        "echo nauro hook user-prompt-submit",
+        "echo /usr/local/bin/nauro hook user-prompt-submit",
+    ],
+)
+def test_repair_hook_leaves_user_command_with_marker_alone(monkeypatch, command):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/usr/local/bin/nauro")
+    raw = {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": command}]}]}}
+    before = json.loads(json.dumps(raw))
+
+    assert _repair_nauro_hook(raw) is False
+    assert raw == before
+
+
+def test_repair_hook_skips_non_list_hooks_value(monkeypatch):
+    import nauro.cli.integrations.claude_hooks as claude_hooks_mod
+
+    monkeypatch.setattr(claude_hooks_mod, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(claude_hooks_mod, "_find_nauro_command", lambda: "/opt/my bin/nauro")
+    raw = {
+        "hooks": {
+            "UserPromptSubmit": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "'/opt/my bin/nauro' hook user-prompt-submit",
+                        }
+                    ]
+                },
+                {"hooks": 1},
+            ]
+        }
+    }
+
+    assert _repair_nauro_hook(raw) is False
 
 
 def test_is_nauro_hook_matches_regardless_of_entrypoint_name():
