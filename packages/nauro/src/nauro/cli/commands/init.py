@@ -234,9 +234,12 @@ def _init_demo(name: str, repo_paths: list[Path], force: bool) -> None:
                 "its resolution to the demo project.",
                 err=True,
             )
+        typer.echo("\nTry this Pennykeep example")
         typer.echo(
-            "  Next: run 'nauro check-decision \"<approach>\"' to surface related prior decisions"
+            'nauro check-decision "Replace envelope budgeting '
+            'with a passive spending tracker and charts"'
         )
+        typer.echo('Look for "Envelope budgeting method" in the related decisions.')
 
 
 _Opt_add_repo_paths = typer.Option(
