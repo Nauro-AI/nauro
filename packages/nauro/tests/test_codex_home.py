@@ -149,9 +149,7 @@ def test_setup_remove_with_duplicate_codex_key_keeps_preserved_line(codex_profil
     assert not (home / ".codex").exists()
 
 
-def test_setup_remove_with_deeply_nested_codex_config_keeps_preserved_line(
-    codex_profile, tmp_path
-):
+def test_setup_remove_with_deeply_nested_codex_config_keeps_preserved_line(codex_profile, tmp_path):
     home, profile = codex_profile
     _register_one_project(tmp_path)
     profile.mkdir(parents=True)
