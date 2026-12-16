@@ -25,25 +25,32 @@ uv tool install nauro
 
 No `uv`? Install it with `curl -LsSf https://astral.sh/uv/install.sh | sh` (macOS/Linux) or the [PowerShell line](https://docs.astral.sh/uv/getting-started/installation/) on Windows. Already on Python 3.10+? `pipx install nauro` (or `pip install nauro`) works too.
 
+Run `nauro --help` to find the bundled `AGENTS.md` guide to using the CLI and MCP tools. It works offline and is separate from each repository's project instructions.
+
 ## Try the demo (optional)
 
-Pennykeep is the fictional budgeting app bundled with Nauro.
-
-- **Request:** Replace envelope budgeting with spending charts to simplify onboarding.
-- **Prior decision:** In the fictional tester history, passive tracking did not help users control spending. The team accepted more setup effort so users assign income before spending.
-- **Effect on the plan:** An agent could suggest simpler envelope setup or ask whether to revisit the budgeting model.
-
-Try this example without an account or agent setup. On macOS or Linux:
+Try Pennykeep, a fictional budgeting app, on macOS or Linux. No Nauro account required.
 
 ```bash
-mkdir -p /tmp/nauro-demo && cd /tmp/nauro-demo
+cd "$(mktemp -d)"
 nauro init --demo
-nauro check-decision "Replace envelope budgeting with a passive spending tracker and charts"
 ```
 
-Look for **Envelope budgeting method** in the related decisions. The command retrieves the prior reasoning; it does not run an agent or change the recorded decision.
+Start Codex or Claude Code in that directory. Ask this in a fresh session.
 
-See the [demo guide](https://nauro.ai/docs/quickstart#demo) for PowerShell commands and more ways to explore the sample.
+> Can we simplify reporting by having everyone's budget reset on the first of each month?
+
+To follow the reasoning yourself, run these read-only commands in the same directory. No agent setup is needed.
+
+```bash
+nauro check-decision "Can we simplify reporting by having everyone's budget reset on the first of each month?" --format text
+nauro get-decision 12 --mode full --format text
+nauro get-decision 11 --mode full --format text
+```
+
+The first command finds **Pay-cycle budget periods**. The next two show why it replaced **Calendar-month budget periods**. Pennykeep's testers saw money available at month-end that they needed for rent before the next paycheck. An agent might suggest grouping reports by calendar month while leaving budgets aligned to payday. That suggestion is separate from the team's recorded decision.
+
+For a separate tutorial on envelope budgeting, open the agent guide listed by `nauro --help`. See the [demo guide](https://nauro.ai/docs/quickstart#demo) for PowerShell commands.
 
 If a small repo plus a reliable AGENTS.md or CLAUDE.md keeps agents oriented, Nauro may be more than you need. Nauro is designed for context that must persist across longer histories, sessions, tools, repos, machines, or repeated handoffs.
 
@@ -53,7 +60,9 @@ If a small repo plus a reliable AGENTS.md or CLAUDE.md keeps agents oriented, Na
 
 `nauro repair` is the only command that acts on what doctor names, and it acts on that one shape. When a single decision in the store claims to supersede another that is still active with no reference back, it shows you both decisions with their versions and dates, states the exact field change, and asks. Anything less clear-cut, such as two decisions claiming the same predecessor, a cycle, or a file that will not parse, is reported with guidance and left alone. Nothing is written without your answer, and there is no flag to skip the question.
 
-For real-project setup (`nauro init` / `nauro adopt`) and cross-surface access, see the [quickstart](https://nauro.ai/docs/quickstart). The [MCP tool reference](https://nauro.ai/docs/mcp) covers every tool. Don't run `nauro setup` from `/tmp/nauro-demo`; that would wire the throwaway demo into your MCP client.
+## Use it on your repo
+
+Return to your repository before running `nauro setup` so you don't connect your MCP client to the demo. For real-project setup (`nauro init` / `nauro adopt`) and cross-surface access, see the [quickstart](https://nauro.ai/docs/quickstart). The [MCP tool reference](https://nauro.ai/docs/mcp) covers every tool.
 
 For cross-surface onboarding, run `nauro adopt --with-skills --with-subagents`. Plain adopt installs `nauro-adopt`. `--with-skills` adds `nauro-ship-task`, `nauro-context`, `nauro-loop`, and `nauro-interview`. `--with-subagents` adds Nauro's planner, executor, reviewer, tech-lead, and investigator agents for Claude Code, Cursor, and Codex; the investigator is read-only and studies Claude Code and Codex session logs for supported defects, repeated friction, and drift. Cursor stores its native project agents under `.cursor/agents/`.
 
@@ -62,6 +71,16 @@ Cursor runs `nauro-ship-task` natively. `nauro-loop` Program Delivery stays on h
 Restart, then seed the store with `/nauro-adopt` in Claude Code, `$nauro-adopt` in Codex, or `@nauro-adopt` in Cursor Agent chat. Cursor requires a working durable absolute Nauro executable for user-global `~/.cursor/mcp.json`; otherwise installation fails. Claude/Codex retain their existing fallback behavior. Follow the migration steps below before changing legacy wiring. Commit `.nauro/config.json`, `.cursor/rules/nauro-*.mdc`, and `.cursor/agents/nauro-*.md`. Keep the global MCP configuration machine-local.
 
 Cursor Cloud Agents need separate MCP configuration at `cursor.com/agents`. If you use Nauro's hosted connector there, link and sync the project first.
+
+### Already maintain your own instructions?
+
+When the agent can run the CLI and the repository has a Nauro project with relevant decisions, you can add this line to the file your agent reads at startup.
+
+> Before recommending a technical change, check the proposal in Nauro and read the relevant decisions in full. For instructions, open the agent guide listed by `nauro --help`.
+
+Use `AGENTS.md` for Codex. For Claude Code, put the line in `CLAUDE.md` unless that file already imports `@AGENTS.md`. Start a fresh session and ask about a change that touches a recorded decision. Check whether the answer uses the reasoning behind it.
+
+The guide works without syncing. In a generated `AGENTS.md`, put custom rules under `# Manual`. Before running `nauro sync`, check `nauro sync --help` for your installed version. If it warns that custom instructions can be overwritten, protect those files in every associated repository first.
 
 ### Cursor migration
 

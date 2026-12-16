@@ -13,6 +13,9 @@ CWD and NAURO_HOME are isolated to tmp_path by autouse conftest fixtures.
 
 from __future__ import annotations
 
+import shlex
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from nauro.cli.main import app
@@ -99,14 +102,46 @@ def test_plain_init_next_step_points_at_setup(tmp_path, monkeypatch):
     assert "capture the first snapshot" not in result.output
 
 
-def test_demo_next_step_points_at_check_decision(tmp_path, monkeypatch):
-    """--demo guides the user to try `nauro check-decision`."""
+def test_new_project_with_relative_repo_reports_successful_generation(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    result = runner.invoke(app, ["init", "--demo"])
+    result = runner.invoke(app, ["init", "plainproj", "--add-repo", "."])
     assert result.exit_code == 0, result.output
-    assert "check-decision" in result.output
-    assert "surface related prior decisions" in result.output
-    assert "conflict check" not in result.output
+    assert (tmp_path / "AGENTS.md").is_file()
+    assert "Then: run 'nauro sync'" in result.output
+
+
+def test_demo_next_step_runs_the_readme_example(tmp_path, monkeypatch):
+    """Follow the printed command to the active decision and the one it replaced."""
+    monkeypatch.chdir(tmp_path)
+    init = runner.invoke(app, ["init", "--demo"])
+    assert init.exit_code == 0, init.output
+    (check,) = (
+        line for line in init.stdout.splitlines() if line.startswith("nauro check-decision ")
+    )
+    assert "<approach>" not in init.stdout
+    assert "conflict check" not in init.stdout
+    assert "earlier decision" in init.stdout
+    commands = [
+        check,
+        "nauro get-decision 12 --mode full --format text",
+        "nauro get-decision 11 --mode full --format text",
+    ]
+    root = Path(__file__).resolve().parents[3]
+    for readme in (root / "README.md", root / "packages/nauro/README.md"):
+        text = readme.read_text(encoding="utf-8")
+        assert "\n".join(commands) in text, readme
+
+    results = [runner.invoke(app, shlex.split(command)[1:]) for command in commands]
+    for result in results:
+        assert result.exit_code == 0, result.output
+    match, current, previous = [result.stdout for result in results]
+    first_match = match.split("\n\n")[1]
+    assert "Pay-cycle budget periods" in first_match
+    assert "supersedes 11" in first_match
+    assert "Pay-cycle budget periods" in current
+    assert "rent cleared" in current
+    assert "Calendar-month budget periods" in previous
+    assert "status: superseded" in previous
 
 
 # ── repeat-demo reset message ────────────────────────────────────────────────────

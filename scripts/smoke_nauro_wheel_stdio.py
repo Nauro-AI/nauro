@@ -129,6 +129,29 @@ class StdioSession:
         return "".join(self.stderr_lines).strip()
 
 
+def check_installed_guide(executable: str, cwd: Path, env: dict[str, str]) -> None:
+    """Verify that the path in installed CLI help leads to a readable guide."""
+    try:
+        result = subprocess.run(
+            [executable, "--help"],
+            cwd=cwd,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=TIMEOUT_SECONDS,
+            check=True,
+        )
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        raise SmokeFailure(f"nauro --help failed: {exc}") from exc
+    lines = [line.strip() for line in result.stdout.splitlines()]
+    try:
+        guide = Path(lines[lines.index("Agent guide for the CLI and MCP tools") + 1])
+    except (ValueError, IndexError) as exc:
+        raise SmokeFailure("nauro --help did not list the agent guide") from exc
+    if not guide.is_absolute() or not guide.read_text(encoding="utf-8").startswith("# Using Nauro"):
+        raise SmokeFailure(f"Invalid agent guide at {guide}")
+
+
 def initialize_project(executable: str, cwd: Path, env: dict[str, str]) -> None:
     try:
         completed = subprocess.run(
@@ -177,6 +200,7 @@ def run_smoke(executable: str) -> None:
     env.pop("PYTHONPATH", None)
     with tempfile.TemporaryDirectory(prefix="nauro-wheel-smoke-") as workspace_value:
         workspace = Path(workspace_value)
+        check_installed_guide(executable, workspace, env)
         initialize_project(executable, workspace, env)
         session = StdioSession(executable, workspace, env)
         failure: Exception | None = None

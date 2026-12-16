@@ -47,15 +47,44 @@ def test_root_readme_stays_within_first_use_scope() -> None:
     assert 400 <= len(readme.split()) <= 600
     assert "uv tool install nauro" in readme
     assert "nauro init --demo" in readme
-    assert (
-        'nauro check-decision "Replace envelope budgeting '
-        'with a passive spending tracker and charts"' in readme
-    )
-    assert "Envelope budgeting method" in readme
     assert readme.index("## See it in practice") < readme.index("## Try the demo (optional)")
     assert readme.index("## Try the demo (optional)") < readme.index("Pennykeep")
     assert "nauro adopt" in readme
     assert "/nauro-adopt" in readme
+
+
+def test_calendar_demo_is_separate_from_the_agent_guide():
+    from nauro.cli.main import AGENT_GUIDE
+
+    question = (
+        "Can we simplify reporting by having everyone's budget reset on the first of each month?"
+    )
+    for relative in README_PATHS:
+        readme = (ROOT / relative).read_text(encoding="utf-8")
+        assert f"> {question}" in readme, relative
+        assert f'nauro check-decision "{question}" --format text' in readme, relative
+    guide = AGENT_GUIDE.read_text(encoding="utf-8")
+    assert question not in guide
+    for answer in ("payday", "pay-cycle", "calendar-month budget periods", "rent cleared"):
+        assert answer not in guide.lower()
+    assert "Envelope budgeting method" in guide
+
+
+def test_readmes_offer_the_bundled_guides_optional_instruction():
+    from nauro.cli.main import AGENT_GUIDE
+
+    guide = AGENT_GUIDE.read_text(encoding="utf-8")
+    snippet = next(line for line in guide.splitlines() if line.startswith("> Before recommending"))
+    assert "read the relevant decisions in full" in snippet
+    assert "nauro --help" in snippet
+    for relative in README_PATHS:
+        instructions = (
+            (ROOT / relative)
+            .read_text(encoding="utf-8")
+            .split("### Already maintain your own instructions?", 1)[1]
+        )
+        for required in (snippet, "`AGENTS.md`", "`CLAUDE.md`", "`nauro sync`", "`# Manual`"):
+            assert required in instructions, relative
 
 
 def test_readmes_carry_tagline_support_line_and_fit_boundary() -> None:

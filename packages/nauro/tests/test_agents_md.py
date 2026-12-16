@@ -200,7 +200,7 @@ def test_tools_section_is_one_compact_paragraph():
         "Nauro's tools are available over MCP; without MCP, the same tools "
         "work as `nauro <tool-name>` shell commands (underscores become "
         "hyphens, e.g. `nauro check-decision`). Run `nauro --help` for the "
-        "full list."
+        "command list and the path to the bundled agent guide with worked examples."
     )
     assert result.count(compact) == 1
     assert "**Read tools" not in result
