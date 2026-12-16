@@ -19,7 +19,7 @@ from nauro.cli.integrations.skills import (
 )
 from nauro.cli.main import app
 from nauro.store.registry import register_project_v2
-from nauro.templates.agents_md import FOOTER_MARKER, HEADER_MARKER
+from nauro.templates.agents_md import FOOTER_MARKER
 from nauro.templates.scaffolds import scaffold_project_store
 
 runner = CliRunner()
@@ -358,50 +358,16 @@ def test_status_agents_md_active_with_footer(tmp_path, monkeypatch):
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
     assert "AGENTS.md     active (1/1 repos)" in result.output
-    assert "can overwrite" in result.output
 
 
-@pytest.mark.parametrize("content", ["", "# AGENTS.md\n\nHand-written project notes.\n"])
-def test_status_custom_agents_md_warns_instead_of_suggesting_sync(tmp_path, monkeypatch, content):
+def test_status_agents_md_without_footer_counts_not_generated(tmp_path, monkeypatch):
+    """A hand-written AGENTS.md (no Nauro footer) does not count as generated."""
     _setup_project(tmp_path, monkeypatch)
-    path = tmp_path / "AGENTS.md"
-    path.write_text(content)
+    (tmp_path / "AGENTS.md").write_text("# AGENTS.md\n\nHand-written project notes.\n")
 
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
-    assert "AGENTS.md     custom" in result.output
-    assert "'nauro sync' can overwrite" in result.output
-    assert "nauro --help" in result.output
-    assert str(path) in result.output
-    assert "# Manual" in result.output
-    assert "run 'nauro sync'" not in result.output
-    assert path.read_text() == content
-
-    result = runner.invoke(app, ["status", "--json"])
-    assert result.exit_code == 0
-    assert json.loads(result.stdout)["agents_md"] == {
-        "repo_count": 1,
-        "generated_repos": 0,
-        "unreadable": [],
-    }
-
-
-def test_status_warns_about_custom_instructions_in_other_repos(tmp_path, monkeypatch):
-    repos = [tmp_path / name for name in ("missing", "generated", "custom")]
-    for repo in repos:
-        repo.mkdir()
-    store = _setup_project(tmp_path, monkeypatch, repos)
-    (repos[1] / "AGENTS.md").write_text(f"{HEADER_MARKER}test) -->\n{FOOTER_MARKER}https://x)\n")
-    (repos[2] / "AGENTS.md").write_text("Keep these instructions.")
-    _write_quarantine_backup(store, "decisions/003-remote.md")
-
-    result = runner.invoke(app, ["status"])
-    assert result.exit_code == 0
-    assert "AGENTS.md     active (1/3 repos)" in result.output
-    assert str(repos[2] / "AGENTS.md") in result.output
-    assert str(repos[1] / "AGENTS.md") not in result.output
-    assert "003-remote.md" in result.output
-    assert "Run `nauro sync`" not in result.output
+    assert "AGENTS.md     inactive - run 'nauro sync'" in result.output
 
 
 def test_status_unparseable_mcp_configs_render_unknown_not_unwired(tmp_path, monkeypatch):
@@ -421,15 +387,13 @@ def test_status_unparseable_mcp_configs_render_unknown_not_unwired(tmp_path, mon
 
 
 def test_status_unreadable_agents_md_is_unknown_not_hand_written(tmp_path, monkeypatch):
-    store = _setup_project(tmp_path, monkeypatch)
-    _write_quarantine_backup(store, "decisions/003-remote.md")
+    _setup_project(tmp_path, monkeypatch)
     (tmp_path / "AGENTS.md").mkdir()
 
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
     assert f"AGENTS.md     unknown - could not read {tmp_path / 'AGENTS.md'}" in result.output
     assert "AGENTS.md     inactive" not in result.output
-    assert "nauro sync" not in result.output
 
 
 def test_status_unreadable_codex_hooks_is_unknown_not_inactive(tmp_path, monkeypatch):

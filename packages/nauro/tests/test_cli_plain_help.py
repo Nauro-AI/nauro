@@ -28,10 +28,10 @@ def test_help_leads_to_working_agent_guide(tmp_path: Path, monkeypatch) -> None:
     """Follow the path printed by the CLI before setup, then try the guide's demo."""
     help_result = runner.invoke(app, ["--help"], terminal_width=50)
     assert help_result.exit_code == 0, help_result.output
-    [guide] = [
-        Path(line.strip()) for line in help_result.output.splitlines() if line.endswith("AGENTS.md")
-    ]
+    lines = [line.strip() for line in help_result.output.splitlines()]
+    guide = Path(lines[lines.index("Agent guide for the CLI and MCP tools") + 1])
     assert guide.is_absolute()
+    assert guide.name == "AGENTS.md"
     example = guide.read_text(encoding="utf-8").split("```sh\n", 1)[1].split("```", 1)[0]
     repo = tmp_path / "demo"
     repo.mkdir()

@@ -102,6 +102,14 @@ def test_plain_init_next_step_points_at_setup(tmp_path, monkeypatch):
     assert "capture the first snapshot" not in result.output
 
 
+def test_new_project_with_relative_repo_reports_successful_generation(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "plainproj", "--add-repo", "."])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "AGENTS.md").is_file()
+    assert "Then: run 'nauro sync'" in result.output
+
+
 def test_demo_next_step_runs_the_readme_example(tmp_path, monkeypatch):
     """Follow the printed command to the active decision and the one it replaced."""
     monkeypatch.chdir(tmp_path)

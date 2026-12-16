@@ -174,7 +174,7 @@ def generate_agents_md(
         "Nauro's tools are available over MCP; without MCP, the same tools "
         "work as `nauro <tool-name>` shell commands (underscores become "
         "hyphens, e.g. `nauro check-decision`). Run `nauro --help` for the "
-        "command list and the path to Nauro's own `AGENTS.md` with worked examples.\n\n"
+        "command list and the path to the bundled agent guide with worked examples.\n\n"
         "**Keep public-facing artifacts public.** Paraphrase Nauro rationale instead of\n"
         "citing raw decision or question ids. Internal planning and review may cite ids.\n"
     )
@@ -221,10 +221,6 @@ def _mask_header_timestamp(content: str) -> str:
     return "\n".join("" if line.startswith(HEADER_MARKER) else line for line in content.split("\n"))
 
 
-def has_generation_markers(content: str) -> bool:
-    return HEADER_MARKER in content and FOOTER_MARKER in content
-
-
 def agents_md_is_safe_to_replace(agents_md_path: Path) -> bool:
     if agents_md_path.is_symlink():
         return False
@@ -232,7 +228,8 @@ def agents_md_is_safe_to_replace(agents_md_path: Path) -> bool:
         return True
     if not agents_md_path.is_file():
         return False
-    return has_generation_markers(read_text_lenient(agents_md_path))
+    content = read_text_lenient(agents_md_path)
+    return HEADER_MARKER in content and FOOTER_MARKER in content
 
 
 def agents_md_skip_warning(repo_path: Path, *, overwrite_unmanaged: bool) -> str | None:
@@ -251,9 +248,7 @@ def agents_md_skip_warning(repo_path: Path, *, overwrite_unmanaged: bool) -> str
     if not overwrite_unmanaged and not agents_md_is_safe_to_replace(agents_md_path):
         return (
             "  Warning: existing AGENTS.md is not Nauro-generated; "
-            f"left unchanged: {agents_md_path}\n"
-            "  'nauro sync' can overwrite this file. Back it up and put instructions "
-            "to keep under '# Manual' before syncing."
+            f"left unchanged: {agents_md_path}"
         )
     return None
 

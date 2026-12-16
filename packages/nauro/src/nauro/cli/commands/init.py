@@ -57,7 +57,7 @@ _CURSOR_NEW_REPO_NOTICE = (
 
 
 def _show_refresh_hint(repo_paths: list[Path], updated: list[Path]) -> None:
-    if set(repo_paths) <= set(updated):
+    if {repo.resolve() for repo in repo_paths} <= set(updated):
         typer.echo(
             "  Then: run 'nauro sync' after project changes to refresh AGENTS.md "
             "and capture a snapshot"

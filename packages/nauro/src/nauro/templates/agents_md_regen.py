@@ -65,7 +65,8 @@ def warn_then_regen(
             warn(
                 "  Warning: project registration succeeded, but AGENTS.md could not "
                 f"be generated: {exc}\n"
-                "  Fix the file permissions, then check 'nauro status'."
+                "  Fix the file permissions, then check 'nauro sync --help' before syncing "
+                "to generate AGENTS.md."
             )
         return []
     if warn is not None:

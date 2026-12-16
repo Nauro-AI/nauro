@@ -136,11 +136,10 @@ available. Never repeat a write just because a response or refresh failed.
 - For damaged records, `nauro doctor` reports integrity problems. Inspect
   its findings even on a successful exit.
 - Inspect with `nauro sync --status`. Running `nauro sync` can transfer
-  cloud data and replace `AGENTS.md` in every associated repository.
-  Check `nauro status` first. If any file is custom or unreadable, pause
-  and explain the risk before suggesting a sync. Back up custom files and
-  keep rules under `# Manual` before syncing. Leave edits to the owner
-  unless asked. Use Nauro's tools to change the project record.
+  cloud data and refresh project guidance across associated repositories.
+  Read `nauro sync --help` first. If this version can overwrite custom
+  instructions, pause and explain the risk before syncing. Leave the
+  owner's files in place unless asked to change them.
 
 ## Optional instructions for an existing repository
 

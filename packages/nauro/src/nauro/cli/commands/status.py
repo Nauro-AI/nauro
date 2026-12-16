@@ -86,22 +86,14 @@ def _probe_distinct_commands(
     return {cmd: nauro_command.probe_nauro_command(cmd, args=args) for cmd in commands}
 
 
-@dataclass(frozen=True)
-class _AgentsMdFile:
-    """Status counts generation footers, but replacement requires both markers."""
+def _repo_has_generated_agents_md(repo: Path) -> bool:
+    """True when the repo's AGENTS.md carries the Nauro generation footer.
+    A missing file or one without the footer is not generated; an unreadable one raises.
+    """
+    from nauro.templates.agents_md import FOOTER_MARKER
 
-    has_footer: bool = False
-    custom_path: Path | None = None
-
-
-def _repo_agents_md(repo: Path) -> _AgentsMdFile:
-    from nauro.templates.agents_md import FOOTER_MARKER, has_generation_markers
-
-    path = repo / "AGENTS.md"
-    text = read_text_or_absent(path, errors="replace")
-    if text is None:
-        return _AgentsMdFile()
-    return _AgentsMdFile(FOOTER_MARKER in text, None if has_generation_markers(text) else path)
+    text = read_text_or_absent(repo / "AGENTS.md", errors="replace")
+    return text is not None and FOOTER_MARKER in text
 
 
 _NO_CODEX_HOOKS = _CodexHookState(False, False, ())
@@ -236,7 +228,7 @@ class _WiringSnapshot:
     cursor: json_mcp.McpWiring
     legacy_cursor: tuple[json_mcp.McpWiring, ...]
     hooks: _Probe[tuple[_CodexHookState, ...]]
-    agents: _Probe[tuple[_AgentsMdFile, ...]]
+    agents: _Probe[int]
     skills: _Probe[_SkillArtifacts]
     workflow_agents: _Probe[_SurfacePair]
     untrusted_commands: frozenset[str] = frozenset()
@@ -275,15 +267,7 @@ class _WiringSnapshot:
 
     @property
     def agents_generated(self) -> int:
-        return sum(file.has_footer for file in self.agents.value)
-
-    @property
-    def custom_agents_paths(self) -> tuple[Path, ...]:
-        return tuple(file.custom_path for file in self.agents.value if file.custom_path is not None)
-
-    @property
-    def can_suggest_sync(self) -> bool:
-        return not self.agents_unreadable and not self.custom_agents_paths
+        return self.agents.value
 
     @property
     def mcp_unreadable(self) -> tuple[UnreadableFileError, ...]:
@@ -461,6 +445,7 @@ def _agent_artifacts(repo_paths: list[Path]) -> _Probe[_SurfacePair]:
 def _collect_wiring(registry: _RegistryFacts) -> _WiringSnapshot:
     repos = registry.repos
     cursor_repos = list(repos) if cursor_configuration_found(repos) else []
+    generated = _probe_each(repos, _repo_has_generated_agents_md, False)
     wirings = [json_mcp.recorded_mcp_commands(repo) for repo in repos]
     snapshot = _WiringSnapshot(
         registry=registry,
@@ -472,7 +457,7 @@ def _collect_wiring(registry: _RegistryFacts) -> _WiringSnapshot:
         ),
         codex=_probe(lambda: _CodexGlobal(*codex_config.recorded_codex_command()), _CodexGlobal()),
         hooks=_probe_each(repos, _repo_codex_hook_state, _NO_CODEX_HOOKS),
-        agents=_probe_each(repos, _repo_agents_md, _AgentsMdFile()),
+        agents=_Probe(sum(generated.value), generated.unreadable),
         skills=_skill_artifacts(cursor_repos),
         workflow_agents=_agent_artifacts(cursor_repos),
     )
@@ -616,26 +601,11 @@ def _codex_hooks_status_line(snapshot: _WiringSnapshot, probes: _WiringProbeResu
 
 
 def _agents_status_line(snapshot: _WiringSnapshot) -> str:
-    custom = snapshot.custom_agents_paths
     if snapshot.agents_unreadable:
-        line = _unknown_line("AGENTS.md", snapshot.agents_unreadable)
-    elif snapshot.agents_generated:
-        line = f"  AGENTS.md     active ({snapshot.agents_generated}/{snapshot.repo_count} repos)"
-    elif custom:
-        line = "  AGENTS.md     custom"
-    else:
-        return "  AGENTS.md     inactive - run 'nauro sync'"
-    if not custom:
-        return line
-    return "\n".join(
-        [
-            line,
-            "    'nauro sync' can overwrite custom instructions here:",
-            *(f"      {path}" for path in custom),
-            "    Back them up and put instructions to keep under '# Manual' before syncing.",
-            "    For an optional instruction snippet, see the agent guide in 'nauro --help'.",
-        ]
-    )
+        return _unknown_line("AGENTS.md", snapshot.agents_unreadable)
+    if snapshot.agents_generated:
+        return f"  AGENTS.md     active ({snapshot.agents_generated}/{snapshot.repo_count} repos)"
+    return "  AGENTS.md     inactive - run 'nauro sync'"
 
 
 def _surface_detail(*pairs: _SurfacePair) -> str:
@@ -927,16 +897,16 @@ def _emit_decision_status(facts: _StatusFacts) -> None:
         timestamp = facts.last_full_sync[:19].replace("T", " ") + " UTC"
         typer.echo(f"  Last sync: {timestamp} ({time_ago})")
 
-    if local_count != remote_count and facts.snapshot.can_suggest_sync:
+    if local_count != remote_count:
         typer.echo("  Run `nauro sync` to reconcile.")
 
 
 def _emit_quarantine_status(facts: _StatusFacts) -> None:
     if not facts.quarantine.readable:
-        message = "\n  Quarantined decision-number collisions: could not be read"
-        if facts.snapshot.can_suggest_sync:
-            message += " - run `nauro sync` for the full report."
-        typer.echo(message)
+        typer.echo(
+            "\n  Quarantined decision-number collisions: could not be read"
+            " - run `nauro sync` for the full report."
+        )
         return
     quarantined = facts.quarantine.collisions
     if not quarantined:
@@ -944,8 +914,7 @@ def _emit_quarantine_status(facts: _StatusFacts) -> None:
     typer.echo(f"\n  Quarantined decision-number collisions: {len(quarantined)}")
     for remote_path in quarantined:
         typer.echo(f"    - {remote_path} was not installed; a local file holds that number")
-    if facts.snapshot.can_suggest_sync:
-        typer.echo("  Run `nauro sync` for the full report on each one.")
+    typer.echo("  Run `nauro sync` for the full report on each one.")
 
 
 # ── JSON payload ────────────────────────────────────────────────────────────

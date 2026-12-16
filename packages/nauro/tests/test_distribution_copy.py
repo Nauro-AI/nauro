@@ -65,8 +65,8 @@ def test_calendar_demo_is_separate_from_the_agent_guide():
         assert f'nauro check-decision "{question}" --format text' in readme, relative
     guide = AGENT_GUIDE.read_text(encoding="utf-8")
     assert question not in guide
-    assert "payday" not in guide.lower()
-    assert "Pay-cycle budget periods" not in guide
+    for answer in ("payday", "pay-cycle", "calendar-month budget periods", "rent cleared"):
+        assert answer not in guide.lower()
     assert "Envelope budgeting method" in guide
 
 

@@ -127,18 +127,6 @@ def test_status_shows_divergence_when_out_of_sync(tmp_path, monkeypatch):
     assert "2026-03-23" in result.output
 
 
-def test_status_reports_divergence_without_risking_custom_instructions(tmp_path, monkeypatch):
-    _setup_cloud_project(tmp_path, monkeypatch)
-    (tmp_path / "AGENTS.md").write_text("Project rules")
-
-    with patch("nauro.cli.commands.status._count_remote_decisions", return_value=5):
-        result = runner.invoke(app, ["status"])
-
-    assert result.exit_code == 0
-    assert "out of sync" in result.output
-    assert "Run `nauro sync`" not in result.output
-
-
 def test_status_shows_in_sync_when_counts_match(tmp_path, monkeypatch):
     """Authed cloud project + counts match → 'in sync'."""
     store = _setup_cloud_project(tmp_path, monkeypatch)

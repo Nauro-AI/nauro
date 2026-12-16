@@ -80,7 +80,7 @@ When the agent can run the CLI and the repository has a Nauro project with relev
 
 Use `AGENTS.md` for Codex. For Claude Code, put the line in `CLAUDE.md` unless that file already imports `@AGENTS.md`. Start a fresh session and ask about a change that touches a recorded decision. Check whether the answer uses the reasoning behind it.
 
-You can use the guide without syncing. `nauro adopt` leaves hand-written instructions in place. Before running `nauro sync`, check `nauro status` and back up custom files. Sync can overwrite `AGENTS.md` in every associated repository. Put rules you want to keep, including the line above, under a standalone `# Manual` heading.
+The guide works without syncing. In a generated `AGENTS.md`, put custom rules under `# Manual`. Before running `nauro sync`, check `nauro sync --help` for your installed version. If it warns that custom instructions can be overwritten, protect those files in every associated repository first.
 
 ### Cursor migration
 

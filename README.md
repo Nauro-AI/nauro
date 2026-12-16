@@ -92,15 +92,17 @@ Approve one decision. Ask about it in a fresh session and check the reasoning.
 
 Adopt wires Cursor only when `~/.cursor` or a repository `.cursor/` exists; otherwise run `nauro setup cursor`. Cursor requires a working durable absolute Nauro executable for global MCP wiring. Claude/Codex retain their existing fallback behavior. Follow [Cursor migration](packages/nauro/README.md#cursor-migration) before changing legacy wiring.
 
-`nauro status` checks setup. See [agent workflows](https://nauro.ai/docs/agents-and-skills), [setup details](https://nauro.ai/docs/quickstart) and the [investigator guide](docs/investigator.md).
+Run `nauro status` to inspect configuration and executable availability. See [agent workflows](https://nauro.ai/docs/agents-and-skills) and [setup details](https://nauro.ai/docs/quickstart).
+
+[Investigate agent sessions](docs/investigator.md) with `nauro-investigator`.
 
 ### Already maintain your own instructions?
 
-Once the CLI is installed and your project has decisions, you can point Codex (`AGENTS.md`) or Claude Code (`CLAUDE.md`) to the [bundled guide](packages/nauro/src/nauro/guide/AGENTS.md).
+With the CLI installed and decisions recorded, point Codex (`AGENTS.md`) or Claude Code (`CLAUDE.md`) to the [bundled guide](packages/nauro/src/nauro/guide/AGENTS.md).
 
 > Before recommending a technical change, check the proposal in Nauro and read the relevant decisions in full. For instructions, open the agent guide listed by `nauro --help`.
 
-Only `nauro sync` can overwrite a hand-written `AGENTS.md`. Back up custom files in every associated repo and keep rules under `# Manual`.
+An existing `AGENTS.md` is preserved unless you run `nauro sync`. Its `# Manual` section survives replacement.
 
 ## Documentation
 
