@@ -155,12 +155,7 @@ def test_setup_remove_with_split_duplicate_key_keeps_preserved_line(codex_profil
     profile.mkdir(parents=True)
     config = profile / "config.toml"
     config.write_text(
-        '[mcp_servers]
-nauro = {}
-[other]
-[mcp_servers.nauro]
-command = "x"
-', encoding="utf-8"
+        '[mcp_servers]\nnauro = {}\n[other]\n[mcp_servers.nauro]\ncommand = "x"\n', encoding="utf-8"
     )
     before = config.read_bytes()
 
