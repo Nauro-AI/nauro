@@ -1001,6 +1001,7 @@ def test_import_adr_empty_directory(scaffolded_store: Path, tmp_path: Path):
     [
         "#\n\n## Context\n\nLocal only.\n",
         "#   \n\nSome ordinary text.\n",
+            "#\n# Other\n",
     ],
 )
 def test_import_adr_empty_title_heading_is_skipped(
@@ -1020,6 +1021,24 @@ def test_import_adr_empty_title_heading_is_skipped(
     }
     decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
     assert len(decisions) == 1  # only the scaffold decision
+
+
+def test_import_adr_non_breaking_space_after_hash(
+    scaffolded_store: Path, tmp_path: Path
+):
+    """A non-breaking space after '#' still separates the title."""
+    adr_dir = tmp_path / "nbsp_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-redis.md").write_text(
+        "#\u00a01. Use Redis\n\n## Decision\n\nUse Redis.\n", encoding="utf-8"
+    )
+    counts = _import_adrs(adr_dir, scaffolded_store)
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 0
+    decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
+    assert len(decisions) == 2
+    assert decisions[1].name == "002-use-redis.md"
+    assert "Use Redis" in decisions[1].read_text(encoding="utf-8")
 
 
 MADR_TEMPLATE_RATIONALE = (
