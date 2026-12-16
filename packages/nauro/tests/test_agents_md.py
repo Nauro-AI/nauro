@@ -411,8 +411,12 @@ def test_sync_preserves_manual_section(tmp_path: Path, monkeypatch):
     _pid, store = register_project_v2("myproj", [repo])
     scaffold_project_store("myproj", store)
 
-    # Pre-populate an AGENTS.md with a manual section
-    (repo / "AGENTS.md").write_text("# AGENTS.md\n\nOld content\n\n# Manual\n\nKeep this note.\n")
+    (repo / "AGENTS.md").write_text(
+        generate_agents_md(
+            "myproj", "Old content", manual_section="Keep this note.", skills_section="My skill."
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.chdir(repo)
 
     result = runner.invoke(app, ["sync"])
@@ -420,6 +424,7 @@ def test_sync_preserves_manual_section(tmp_path: Path, monkeypatch):
 
     content = (repo / "AGENTS.md").read_text()
     assert "Keep this note." in content
+    assert "My skill." in content
     assert "Old content" not in content  # auto section was regenerated
 
 
@@ -456,23 +461,14 @@ def test_regen_skips_write_when_content_unchanged(tmp_path: Path):
     doctored = _doctor_timestamp(agents_md, stale_stamp)
 
     bridge_outcomes: list = []
-    updated = regenerate_agents_md_for_project(
-        pid, store, overwrite_unmanaged=True, bridge_sink=bridge_outcomes
-    )
+    updated = regenerate_agents_md_for_project(pid, store, bridge_sink=bridge_outcomes)
 
     assert updated == []
     assert bridge_outcomes == []
     assert agents_md.read_text() == doctored
 
 
-def test_regen_reclaims_unmanaged_file_missing_only_the_marker_line(tmp_path: Path):
-    """A file that lost only its header marker line is rewritten, not skipped.
-
-    Masking blanks the marker line, so without the managed-file gate an
-    otherwise byte-identical file whose marker was replaced by a blank line
-    would wrongly mask equal to fresh content and the overwrite path could
-    never restore the marker.
-    """
+def test_regen_preserves_file_missing_only_the_header_marker(tmp_path: Path):
     from nauro.store.registry import register_project_v2
 
     repo = tmp_path / "repo"
@@ -487,13 +483,11 @@ def test_regen_reclaims_unmanaged_file_missing_only_the_marker_line(tmp_path: Pa
     agents_md.write_text(demoted)
 
     bridge_outcomes: list = []
-    updated = regenerate_agents_md_for_project(
-        pid, store, overwrite_unmanaged=True, bridge_sink=bridge_outcomes
-    )
+    updated = regenerate_agents_md_for_project(pid, store, bridge_sink=bridge_outcomes)
 
-    assert updated == [repo]
-    assert len(bridge_outcomes) == 1
-    assert HEADER_MARKER in agents_md.read_text()
+    assert updated == []
+    assert bridge_outcomes == []
+    assert agents_md.read_text() == demoted
 
 
 def test_regen_store_change_writes_and_refreshes_timestamp(tmp_path: Path):
@@ -510,7 +504,7 @@ def test_regen_store_change_writes_and_refreshes_timestamp(tmp_path: Path):
     _doctor_timestamp(agents_md, stale_stamp)
     (store / "project.md").write_text("# myproj\n\n**One-liner:** Ships the fresh thing.\n")
 
-    updated = regenerate_agents_md_for_project(pid, store, overwrite_unmanaged=True)
+    updated = regenerate_agents_md_for_project(pid, store)
 
     assert updated == [repo]
     content = agents_md.read_text()

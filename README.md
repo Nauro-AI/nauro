@@ -92,7 +92,7 @@ Approve one decision. Ask about it in a fresh session and check the reasoning.
 
 Adopt wires Cursor only when `~/.cursor` or a repository `.cursor/` exists; otherwise run `nauro setup cursor`. Cursor requires a working durable absolute Nauro executable for global MCP wiring. Claude/Codex retain their existing fallback behavior. Follow [Cursor migration](packages/nauro/README.md#cursor-migration) before changing legacy wiring.
 
-Run `nauro status` to inspect configuration and executable availability. See [agent workflows](https://nauro.ai/docs/agents-and-skills) and [setup details](https://nauro.ai/docs/quickstart).
+Check setup with `nauro status`. See [agent workflows](https://nauro.ai/docs/agents-and-skills) and [setup details](https://nauro.ai/docs/quickstart).
 
 [Investigate agent sessions](docs/investigator.md) with `nauro-investigator`.
 
@@ -102,7 +102,7 @@ With the CLI installed and decisions recorded, point Codex (`AGENTS.md`) or Clau
 
 > Before recommending a technical change, check the proposal in Nauro and read the relevant decisions in full. For instructions, open the agent guide listed by `nauro --help`.
 
-An existing `AGENTS.md` is preserved unless you run `nauro sync`. Its `# Manual` section survives replacement.
+`nauro sync` preserves hand-written `AGENTS.md` files. For generated guidance, move yours aside, sync, then copy rules under `# Manual`.
 
 ## Documentation
 

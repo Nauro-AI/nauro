@@ -19,7 +19,7 @@ from nauro.cli.integrations.skills import (
 )
 from nauro.cli.main import app
 from nauro.store.registry import register_project_v2
-from nauro.templates.agents_md import FOOTER_MARKER
+from nauro.templates.agents_md import FOOTER_MARKER, generate_agents_md
 from nauro.templates.scaffolds import scaffold_project_store
 
 runner = CliRunner()
@@ -350,14 +350,29 @@ def test_status_mcp_codex_global_only(tmp_path, monkeypatch):
     )
 
 
-def test_status_agents_md_active_with_footer(tmp_path, monkeypatch):
-    """An AGENTS.md carrying the generation footer counts as generated."""
+def test_status_agents_md_active_when_managed(tmp_path, monkeypatch):
+    _setup_project(tmp_path, monkeypatch)
+    (tmp_path / "AGENTS.md").write_text(generate_agents_md("testproj", "payload"), encoding="utf-8")
+
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 0
+    assert "AGENTS.md     active (1/1 repos)" in result.output
+
+
+def test_status_footer_only_preserves_json_count_without_suggesting_refresh(tmp_path, monkeypatch):
     _setup_project(tmp_path, monkeypatch)
     (tmp_path / "AGENTS.md").write_text(f"# AGENTS.md\n\npayload\n\n{FOOTER_MARKER}https://x)\n")
 
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
-    assert "AGENTS.md     active (1/1 repos)" in result.output
+    assert "AGENTS.md     custom" in result.output
+    result = runner.invoke(app, ["status", "--json"])
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["agents_md"] == {
+        "repo_count": 1,
+        "generated_repos": 1,
+        "unreadable": [],
+    }
 
 
 def test_status_agents_md_without_footer_counts_not_generated(tmp_path, monkeypatch):
@@ -367,7 +382,38 @@ def test_status_agents_md_without_footer_counts_not_generated(tmp_path, monkeypa
 
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
-    assert "AGENTS.md     inactive - run 'nauro sync'" in result.output
+    assert "AGENTS.md     custom" in result.output
+    assert f"Sync leaves this file unchanged: {tmp_path / 'AGENTS.md'}" in result.output
+    assert "run 'nauro sync'" not in result.output
+
+
+def test_status_marks_custom_files_in_other_repos(tmp_path, monkeypatch):
+    managed = tmp_path / "managed"
+    custom = tmp_path / "custom"
+    managed.mkdir()
+    custom.mkdir()
+    _setup_project(tmp_path, monkeypatch, repos=[managed, custom])
+    (managed / "AGENTS.md").write_text(generate_agents_md("testproj", "payload"), encoding="utf-8")
+    (custom / "AGENTS.md").touch()
+
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 0
+    assert "AGENTS.md     active (1/2 repos)" in result.output
+    assert f"Sync leaves this file unchanged: {custom / 'AGENTS.md'}" in result.output
+    assert str(managed / "AGENTS.md") not in result.output
+
+
+def test_status_distinguishes_custom_and_missing_files(tmp_path, monkeypatch):
+    custom, missing = tmp_path / "custom", tmp_path / "missing"
+    custom.mkdir()
+    missing.mkdir()
+    _setup_project(tmp_path, monkeypatch, repos=[custom, missing])
+    (custom / "AGENTS.md").write_text("Keep these instructions.")
+
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 0
+    assert f"Sync leaves this file unchanged: {custom / 'AGENTS.md'}" in result.output
+    assert "Run 'nauro sync' to create missing AGENTS.md files." in result.output
 
 
 def test_status_unparseable_mcp_configs_render_unknown_not_unwired(tmp_path, monkeypatch):

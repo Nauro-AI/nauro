@@ -188,9 +188,7 @@ def test_saved_guidance_survives_failed_admission(hosted, change):
                 else record.model_copy(update={"expires_at": 1})
             )
     with pytest.raises(PermissionError, match="Generation guidance unavailable"):
-        regenerate_agents_md_for_project(
-            PROJECT_ID, get_store_path_v2(PROJECT_ID), overwrite_unmanaged=True
-        )
+        regenerate_agents_md_for_project(PROJECT_ID, get_store_path_v2(PROJECT_ID))
     assert (repo / "AGENTS.md").read_text() == old
 
 
