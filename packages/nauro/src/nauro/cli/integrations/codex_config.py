@@ -127,7 +127,9 @@ def read_codex_nauro_entry(config_path: Path | None = None) -> _CodexNauroEntry 
     if is_symlink or raw is None:
         raise UnreadableFileError(config_path, "config file is a symlink")
     try:
-        document = tomlkit.parse(raw.decode("utf-8"))
+        # unwrap() checks the whole document here: tomlkit can otherwise
+        # defer a duplicate-key error to a later lookup, outside the try.
+        document = tomlkit.parse(raw.decode("utf-8")).unwrap()
         servers = document.get("mcp_servers")
     except (UnicodeDecodeError, TOMLKitError, RecursionError) as exc:
         raise UnreadableFileError(config_path, str(exc)) from exc
