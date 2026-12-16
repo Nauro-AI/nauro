@@ -403,6 +403,19 @@ def test_status_marks_custom_files_in_other_repos(tmp_path, monkeypatch):
     assert str(managed / "AGENTS.md") not in result.output
 
 
+def test_status_distinguishes_custom_and_missing_files(tmp_path, monkeypatch):
+    custom, missing = tmp_path / "custom", tmp_path / "missing"
+    custom.mkdir()
+    missing.mkdir()
+    _setup_project(tmp_path, monkeypatch, repos=[custom, missing])
+    (custom / "AGENTS.md").write_text("Keep these instructions.")
+
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 0
+    assert f"Sync leaves this file unchanged: {custom / 'AGENTS.md'}" in result.output
+    assert "Run 'nauro sync' to create missing AGENTS.md files." in result.output
+
+
 def test_status_unparseable_mcp_configs_render_unknown_not_unwired(tmp_path, monkeypatch):
     """A wiring config that exists but cannot be parsed is reported as unknown with its
     path; the setup remedy would be wrong advice. Status still exits 0."""

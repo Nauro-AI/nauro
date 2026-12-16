@@ -618,6 +618,8 @@ def _agents_status_line(snapshot: _WiringSnapshot) -> str:
     detail = f"active ({managed}/{snapshot.repo_count} repos)" if managed else "custom"
     lines = [f"  AGENTS.md     {detail}"]
     lines.extend(f"    Sync leaves this file unchanged: {path}" for path in custom)
+    if managed + len(custom) < len(files):
+        lines.append("    Run 'nauro sync' to create missing AGENTS.md files.")
     return "\n".join(lines)
 
 

@@ -223,8 +223,13 @@ def _mask_header_timestamp(content: str) -> str:
 
 def has_generation_markers(content: str) -> bool:
     """Require the generated header and footer in place, excluding examples in project notes."""
+    title, _, body = content.removeprefix("\ufeff").partition("\n")
     footer = content.rstrip().rpartition("\n")[2]
-    return content.startswith(f"# AGENTS.md\n{HEADER_MARKER}") and footer.startswith(FOOTER_MARKER)
+    return (
+        title == "# AGENTS.md"
+        and body.lstrip("\n").startswith(HEADER_MARKER)
+        and footer.startswith(FOOTER_MARKER)
+    )
 
 
 def agents_md_is_safe_to_replace(agents_md_path: Path) -> bool:
@@ -324,7 +329,12 @@ def remove_generated_agents_md(repo_path: Path) -> str | None:
     if refusal is not None:
         return f"  {repo_path}: {refusal.message}"
     agents_md_path = repo_path / AGENTS_MD
-    if not agents_md_path.is_file() or not agents_md_is_safe_to_replace(agents_md_path):
+    if not agents_md_path.is_file():
+        return None
+    content = read_text_lenient(agents_md_path)
+    if not has_generation_markers(content):
+        if HEADER_MARKER in content or FOOTER_MARKER in content:
+            return f"  {repo_path}: left AGENTS.md unchanged. Check for stale Nauro instructions."
         return None
     manual = parse_preserved_sections(agents_md_path).manual
     if manual:
@@ -333,7 +343,10 @@ def remove_generated_agents_md(repo_path: Path) -> str | None:
         agents_md_path.write_text(
             f"{MANUAL_SECTION_HEADER}\n\n{manual.rstrip()}\n", encoding="utf-8"
         )
-        return f"  {repo_path}: stripped generated AGENTS.md, kept your # Manual section"
+        return (
+            f"  {repo_path}: stripped generated AGENTS.md, kept your # Manual section. "
+            "To generate guidance again, move this file aside before re-adopting."
+        )
     agents_md_path.unlink()
     return f"  {repo_path}: removed generated AGENTS.md"
 

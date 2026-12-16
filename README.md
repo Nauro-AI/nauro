@@ -88,7 +88,7 @@ Check setup with `nauro status`. See [agent workflows](https://nauro.ai/docs/age
 
 The bundled `nauro-investigator` studies Claude and Codex logs for supported findings about Nauro use and development work. See the [investigator guide](docs/investigator.md) for a bounded first run and a research notebook that later runs can resume.
 
-`nauro sync` preserves hand-written `AGENTS.md` files. To generate one, move yours aside before syncing. Keep custom rules under `# Manual`.
+`nauro sync` preserves hand-written `AGENTS.md` files. For generated guidance, move yours aside, sync, then copy rules under `# Manual`.
 
 ## Documentation
 

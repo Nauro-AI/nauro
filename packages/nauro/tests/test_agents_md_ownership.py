@@ -61,6 +61,26 @@ def test_sync_keeps_custom_instructions_until_owner_moves_them(tmp_path, monkeyp
     assert backup.read_bytes() == original
 
 
+@pytest.mark.parametrize(
+    "prefix,domain", [("# AGENTS.md\n", "nauro.dev"), ("\ufeff# AGENTS.md\n\n", "nauro.ai")]
+)
+def test_sync_recognizes_formatted_and_legacy_guidance(tmp_path, monkeypatch, prefix, domain):
+    project = register_v2_repo(tmp_path, "myproj", monkeypatch=monkeypatch)
+    path = project.repo / "AGENTS.md"
+    previous = generate_agents_md("myproj", "Stale content", manual_section="Keep me.")
+    previous = previous.replace("# AGENTS.md\n", prefix, 1).replace("nauro.ai", domain)
+    path.write_bytes(previous.replace("\n", "\r\n").encode())
+
+    status = runner.invoke(app, ["status", "--no-probe"])
+    assert status.exit_code == 0, status.output
+    assert "AGENTS.md     active (1/1 repos)" in status.output
+    result = runner.invoke(app, ["sync"])
+    assert result.exit_code == 0, result.output
+    refreshed = path.read_text(encoding="utf-8")
+    assert "Stale content" not in refreshed
+    assert "Keep me." in refreshed
+
+
 def test_sync_checks_ownership_in_every_associated_repo(tmp_path, monkeypatch):
     managed, custom, missing = [tmp_path / name for name in ("managed", "custom", "missing")]
     for repo in (managed, custom, missing):
