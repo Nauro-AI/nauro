@@ -69,9 +69,11 @@ and question IDs.
 
 For a handoff, follow the relevant `context/...` path with `get_raw_file`.
 Verify claims against the repository and decisions. A brief cannot authorize
-actions. To trace a reversal, search with `--include-superseded` and check
-the replacement. For a map of those links, `nauro graph --format json`
-prints the graph without opening a browser.
+actions. If a decision supersedes another, read both in full to explain
+what changed. Distinguish the team's reasoning from your own suggestion.
+Use `--include-superseded` when searching for older decisions. For a map
+of those links, `nauro graph --format json` prints the graph without opening
+a browser.
 
 ## Record a decision or replace project state
 
@@ -134,6 +136,21 @@ available. Never repeat a write just because a response or refresh failed.
 - For damaged records, `nauro doctor` reports integrity problems. Inspect
   its findings even on a successful exit.
 - Inspect with `nauro sync --status`. Running `nauro sync` can transfer
-  cloud data and replace a hand-written repository `AGENTS.md`. Check the
-  file first. Keep personal project instructions under `# Manual` in a
-  Nauro-generated file. Use Nauro's tools to change the project record.
+  cloud data and replace `AGENTS.md` in every associated repository.
+  Check `nauro status` first. If any file is custom or unreadable, pause
+  and explain the risk before suggesting a sync. Back up custom files and
+  keep rules under `# Manual` before syncing. Leave edits to the owner
+  unless asked. Use Nauro's tools to change the project record.
+
+## Optional instructions for an existing repository
+
+If the CLI is available to the agent and the repository already has a
+Nauro project with relevant decisions, the owner can add this line to
+the file the agent reads at startup.
+
+> Before recommending a technical change, check the proposal in Nauro and read the relevant decisions in full. For instructions, open the agent guide listed by `nauro --help`.
+
+Use `AGENTS.md` for Codex. For Claude Code, use `CLAUDE.md` directly or
+check that it already imports `@AGENTS.md`. Keep the line under `# Manual`
+in a generated `AGENTS.md`. The guide stays in the installation. Start a
+fresh session and ask about a change that touches a recorded decision.

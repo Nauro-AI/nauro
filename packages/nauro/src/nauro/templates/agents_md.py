@@ -221,6 +221,10 @@ def _mask_header_timestamp(content: str) -> str:
     return "\n".join("" if line.startswith(HEADER_MARKER) else line for line in content.split("\n"))
 
 
+def has_generation_markers(content: str) -> bool:
+    return HEADER_MARKER in content and FOOTER_MARKER in content
+
+
 def agents_md_is_safe_to_replace(agents_md_path: Path) -> bool:
     if agents_md_path.is_symlink():
         return False
@@ -228,8 +232,7 @@ def agents_md_is_safe_to_replace(agents_md_path: Path) -> bool:
         return True
     if not agents_md_path.is_file():
         return False
-    content = read_text_lenient(agents_md_path)
-    return HEADER_MARKER in content and FOOTER_MARKER in content
+    return has_generation_markers(read_text_lenient(agents_md_path))
 
 
 def agents_md_skip_warning(repo_path: Path, *, overwrite_unmanaged: bool) -> str | None:
@@ -248,7 +251,9 @@ def agents_md_skip_warning(repo_path: Path, *, overwrite_unmanaged: bool) -> str
     if not overwrite_unmanaged and not agents_md_is_safe_to_replace(agents_md_path):
         return (
             "  Warning: existing AGENTS.md is not Nauro-generated; "
-            f"left unchanged: {agents_md_path}"
+            f"left unchanged: {agents_md_path}\n"
+            "  'nauro sync' can overwrite this file. Back it up and put instructions "
+            "to keep under '# Manual' before syncing."
         )
     return None
 

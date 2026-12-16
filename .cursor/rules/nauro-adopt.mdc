@@ -245,4 +245,4 @@ The agent prints one block:
 - Decisions skipped: `M` (titles)
 - State updated: `yes`, `no`, or `proposed, not written`
 - Open questions flagged: `K`
-- Next: on filesystem-capable surfaces, the agent tells the user that `nauro sync` captures a snapshot and regenerates `AGENTS.md` in the project's associated repos, and offers to run it, proceeding only on user confirmation. On chat surfaces, the agent instructs the user to run `nauro sync` from the repo.
+- Next: Explain that `nauro sync` captures a snapshot and regenerates `AGENTS.md` in every associated repo. Check `nauro status` first. If any file is custom or unreadable, pause before suggesting sync. Explain the overwrite risk and how to back up the files and keep rules under `# Manual`. Leave the user's instructions untouched. Otherwise offer to sync and proceed only on user confirmation. On chat surfaces, have the user check status and protect custom instructions before syncing from the repo.

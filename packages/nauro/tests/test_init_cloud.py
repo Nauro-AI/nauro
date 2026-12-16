@@ -69,6 +69,9 @@ def test_init_local_preserves_hand_authored_agents_md(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert (tmp_path / "AGENTS.md").read_bytes() == sentinel
     assert "existing AGENTS.md is not Nauro-generated" in result.output
+    assert "run 'nauro sync'" not in result.output
+    assert "nauro --help" in result.output
+    assert "# Manual" in result.output
 
 
 def test_init_does_not_trust_footer_text_without_generated_header(tmp_path, monkeypatch):
@@ -122,6 +125,7 @@ def test_init_agents_write_failure_is_nonfatal_after_registration(tmp_path, monk
     assert len(matches) == 1
     assert f"Project id: {matches[0][0]}" in result.output
     assert "project registration succeeded" in result.output
+    assert "run 'nauro sync'" not in result.output
     assert "Traceback" not in result.output
 
 
@@ -226,6 +230,8 @@ def test_init_cloud_preserves_hand_authored_agents_md(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert (tmp_path / "AGENTS.md").read_bytes() == sentinel
     assert "existing AGENTS.md is not Nauro-generated" in result.output
+    assert "run 'nauro sync'" not in result.output
+    assert "nauro --help" in result.output
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlink creation requires extra Windows privileges")

@@ -143,9 +143,9 @@ def echo_post_commit(
     return outcome
 
 
-def regen_agents_md_fail_soft(project_id: str, store_path: Path) -> None:
-    """Regenerate AGENTS.md for ``project_id``, warning on stderr instead of failing."""
-    warn_then_regen(project_id, store_path, warn=_echo_err, fail_soft=True)
+def regen_agents_md_fail_soft(project_id: str, store_path: Path) -> list[Path]:
+    """Return repos updated by regeneration, warning on stderr instead of failing."""
+    return warn_then_regen(project_id, store_path, warn=_echo_err, fail_soft=True)
 
 
 def available_project_names() -> list[str]:

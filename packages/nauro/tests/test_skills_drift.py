@@ -48,6 +48,15 @@ def test_load_adopt_body_returns_canonical_bytes():
     assert "Step 11 — Summary" in body
 
 
+@pytest.mark.parametrize("load", [load_adopt_body, load_context_body, load_loop_body])
+def test_sync_guidance_covers_custom_project_instructions(load):
+    body = load()
+    assert "`nauro status`" in body
+    assert "custom or unreadable" in body
+    assert "associated repo" in body
+    assert "`AGENTS.md`" in body
+
+
 def test_load_ship_task_body_returns_canonical_bytes():
     body = load_ship_task_body()
     assert body.endswith("\n")

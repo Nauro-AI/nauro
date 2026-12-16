@@ -19,6 +19,8 @@ Three shapes route elsewhere and the skill says so rather than forcing a fit: a 
 
 Every mode's write path goes through the local store: the agent writes the brief to the local store on disk, then `nauro sync` pushes it. A pure chat surface with no local store cannot write an arbitrary store file, so chat-only authoring and resume capture are out of scope; chat surfaces can still read briefs via `get_raw_file`. Pass `project_id` explicitly on every MCP call when more than one project exists, matching the adopt-skill convention.
 
+Before running or recommending `nauro sync` in any mode, check `nauro status`. Sync can overwrite `AGENTS.md` in every associated repo. If any file is custom or unreadable, skip sync, explain the risk and report which work remains local.
+
 ## Step 1 — Author: write the brief file
 
 The agent writes the brief body to `<store>/context/<slug>.md` using its own filesystem write. Resolve `<store>` by running `nauro status`, which prints the absolute store path; the store lives at `~/.nauro/projects/<id>/`, outside any repo, so it cannot be guessed from the working directory. The CLI push enumerates the whole store, so a file under `context/` syncs with no code change.

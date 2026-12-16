@@ -301,6 +301,8 @@ class TestClaudeCodeTranscripts:
         assert _norm(result.stderr, tmp_path) == (
             "  Warning: existing AGENTS.md is not Nauro-generated; "
             "left unchanged: {TMP}/repo/AGENTS.md\n"
+            "  'nauro sync' can overwrite this file. Back it up and put instructions "
+            "to keep under '# Manual' before syncing.\n"
         )
         # The hand-written file is preserved byte-for-byte.
         assert (paths[0] / "AGENTS.md").read_text(

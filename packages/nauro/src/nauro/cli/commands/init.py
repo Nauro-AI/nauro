@@ -56,6 +56,16 @@ _CURSOR_NEW_REPO_NOTICE = (
 )
 
 
+def _show_refresh_hint(repo_paths: list[Path], updated: list[Path]) -> None:
+    if set(repo_paths) <= set(updated):
+        typer.echo(
+            "  Then: run 'nauro sync' after project changes to refresh AGENTS.md "
+            "and capture a snapshot"
+        )
+    else:
+        typer.echo("  Then: check 'nauro status' and use 'nauro --help' to find the agent guide.")
+
+
 def _check_config_overwrite(
     rp: Path,
     expected_id: str | None,
@@ -436,17 +446,14 @@ def init(
                 server_url=DEFAULT_API_URL,
             )
         scaffold_project_store(name, store_path)
-        regen_agents_md_fail_soft(pid, store_path)
+        updated = regen_agents_md_fail_soft(pid, store_path)
         typer.echo(f"Initialized cloud project '{name}'")
         typer.echo(f"  Project id: {pid}")
         typer.echo(f"  Store: {store_path}")
         for rp in repo_paths:
             typer.echo(f"  Repo:  {rp.resolve()}")
         typer.echo("  Next: run 'nauro setup claude-code' to connect your agent")
-        typer.echo(
-            "  Then: run 'nauro sync' after project changes to refresh AGENTS.md "
-            "and capture a snapshot"
-        )
+        _show_refresh_hint(repo_paths, updated)
         return
 
     # ── Local-only ─────────────────────────────────────────────────────────
@@ -466,7 +473,7 @@ def init(
         write_repo_config(rp, mode=REPO_CONFIG_MODE_LOCAL, project_id=pid, name=name)
 
     scaffold_project_store(name, store_path)
-    regen_agents_md_fail_soft(pid, store_path)
+    updated = regen_agents_md_fail_soft(pid, store_path)
     typer.echo(f"Initialized project '{name}'")
     typer.echo(f"  Project id: {pid}")
     typer.echo(f"  Store: {store_path}")
@@ -475,6 +482,4 @@ def init(
     _warn_if_name_taken(name, pid, pre_existing_same_name)
     typer.echo("  Next: run 'nauro setup claude-code' to connect your agent")
     typer.echo(f"  {_CURSOR_NEW_REPO_NOTICE}")
-    typer.echo(
-        "  Then: run 'nauro sync' after project changes to refresh AGENTS.md and capture a snapshot"
-    )
+    _show_refresh_hint(repo_paths, updated)
