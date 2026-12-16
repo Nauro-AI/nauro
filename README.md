@@ -12,7 +12,7 @@
 
 Keep your project's direction in human hands as agents do more of the work.
 
-Nauro records the project decisions you approve, including their reasons and rejected alternatives. It brings those reasons into later agent sessions.
+Nauro brings your approved decisions, reasoning and rejected alternatives into later agent sessions.
 
 **Status:** Stable (1.x).
 
@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/f75ede99-db11-4460-bc09-801c86df1e19
 
 Nauro supports longer-lived work across sessions, tools, and handoffs. If a small repo plus a reliable AGENTS.md or CLAUDE.md keeps agents oriented, Nauro may be more than you need.
 
-Retrieval is advisory. New or revised decisions require your explicit approval. Local use needs no account; the record is plain Markdown on your machine. Cloud sync is optional. Nauro sends no product analytics.
+Retrieval is advisory. New or revised decisions require your explicit approval. Records stay in local Markdown. No account required. Cloud sync is optional. Nauro sends no product analytics.
 
 ## Get started
 
@@ -53,42 +53,54 @@ uv tool install nauro
 
 ## Try the demo (optional)
 
-Pennykeep is the bundled fictional budgeting app.
-
-- **Request:** Replace envelope budgeting with spending charts to simplify onboarding.
-- **Prior decision:** In the fictional tester history, passive tracking did not help users control spending. The team accepted extra setup so users assign income before spending.
-- **Possible plan:** Simplify envelope setup, or ask whether to revisit the budgeting model.
-
-No account or agent setup required. On macOS or Linux:
+Try Pennykeep, a fictional budgeting app, on macOS or Linux. No Nauro account required.
 
 ```bash
-mkdir -p /tmp/nauro-demo && cd /tmp/nauro-demo
+cd "$(mktemp -d)"
 nauro init --demo
-nauro check-decision "Replace envelope budgeting with a passive spending tracker and charts"
 ```
 
-Look for **Envelope budgeting method** in the related decisions. This retrieves prior reasoning; it does not run an agent or change decisions. [PowerShell and demo guide](https://nauro.ai/docs/quickstart#demo).
+Open that directory in Codex or Claude Code and try this question.
+
+> Can we simplify reporting by having everyone's budget reset on the first of each month?
+
+<details>
+<summary>Try it without an agent and check the reasoning</summary>
+
+```bash
+nauro check-decision "Can we simplify reporting by having everyone's budget reset on the first of each month?" --format text
+nauro get-decision 12 --mode full --format text
+nauro get-decision 11 --mode full --format text
+```
+
+**Pay-cycle budget periods** replaced calendar resets because rent could clear before payday. An agent might suggest monthly reports while keeping budgets aligned to payday.
+
+</details>
+
+[PowerShell](https://nauro.ai/docs/quickstart#demo) · [Envelope budgeting tutorial](packages/nauro/src/nauro/guide/AGENTS.md#check-a-change-before-recommending-it)
 
 ## Use it on your repo
 
-For CLI setup:
-
 ```bash
-cd your-repo
+cd /path/to/your-repo
 nauro adopt --with-skills --with-subagents
 ```
 
-Skip this command if the desktop wizard already adopted your repository. Restart your agent, then run `/nauro-adopt` in Claude Code, `$nauro-adopt` in Codex, or `@nauro-adopt` in Cursor. Review the proposed project record.
+Skip this if the desktop wizard adopted your repository. Restart your agent, then run `/nauro-adopt` in Claude Code, `$nauro-adopt` in Codex, or `@nauro-adopt` in Cursor.
 
-Approve one existing decision you want future sessions to remember. Start a fresh session and ask about a task where it matters. Check how the agent uses the reason.
+Approve one decision. Ask about it in a fresh session and check the reasoning.
 
 Adopt wires Cursor only when `~/.cursor` or a repository `.cursor/` exists; otherwise run `nauro setup cursor`. Cursor requires a working durable absolute Nauro executable for global MCP wiring. Claude/Codex retain their existing fallback behavior. Follow [Cursor migration](packages/nauro/README.md#cursor-migration) before changing legacy wiring.
 
-`nauro status` checks setup. `nauro --help` locates the bundled [agent guide](packages/nauro/src/nauro/guide/AGENTS.md). See [agent workflows](https://nauro.ai/docs/agents-and-skills) and [setup details](https://nauro.ai/docs/quickstart).
+`nauro status` checks setup. See [agent workflows](https://nauro.ai/docs/agents-and-skills), [setup details](https://nauro.ai/docs/quickstart) and the [investigator guide](docs/investigator.md).
 
-The bundled `nauro-investigator` studies Claude and Codex logs for supported findings about Nauro use and development work. See the [investigator guide](docs/investigator.md) for a bounded first run and a research notebook that later runs can resume.
+### Already maintain your own instructions?
 
-Only `nauro sync` overwrites a hand-written `AGENTS.md`. It preserves the `# Manual` section.
+Once the CLI is installed and your project has decisions, you can point Codex (`AGENTS.md`) or Claude Code (`CLAUDE.md`) to the [bundled guide](packages/nauro/src/nauro/guide/AGENTS.md).
+
+> Before recommending a technical change, check the proposal in Nauro and read the relevant decisions in full. For instructions, open the agent guide listed by `nauro --help`.
+
+Only `nauro sync` can overwrite a hand-written `AGENTS.md`. Back up custom files in every associated repo and keep rules under `# Manual`.
 
 ## Documentation
 

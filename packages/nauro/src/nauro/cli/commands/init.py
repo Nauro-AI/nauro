@@ -244,9 +244,12 @@ def _init_demo(name: str, repo_paths: list[Path], force: bool) -> None:
                 "its resolution to the demo project.",
                 err=True,
             )
+        typer.echo("\nAsk your agent this Pennykeep question or try it in the CLI.")
         typer.echo(
-            "  Next: run 'nauro check-decision \"<approach>\"' to surface related prior decisions"
+            "nauro check-decision \"Can we simplify reporting by having everyone's "
+            'budget reset on the first of each month?" --format text'
         )
+        typer.echo("Read the top match and the earlier decision it replaced.")
 
 
 _Opt_add_repo_paths = typer.Option(
