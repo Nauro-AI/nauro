@@ -27,7 +27,6 @@ def warn_then_regen(
     store_path: Path,
     *,
     warn: Callable[[str], None] | None = None,
-    overwrite_unmanaged: bool = False,
     fail_soft: bool = False,
     bridge_sink: list[BridgeOutcome] | None = None,
     surface_bridge_notices: bool = True,
@@ -48,13 +47,12 @@ def warn_then_regen(
         # contract as a failed write.
         if warn is not None:
             for repo_path in repo_paths:
-                message = agents_md_skip_warning(repo_path, overwrite_unmanaged=overwrite_unmanaged)
+                message = agents_md_skip_warning(repo_path)
                 if message is not None:
                     warn(message)
         updated = regenerate_agents_md_for_project(
             project_key,
             store_path,
-            overwrite_unmanaged=overwrite_unmanaged,
             bridge_sink=collected,
             snapshot=snapshot,
         )

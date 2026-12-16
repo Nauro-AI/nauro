@@ -84,11 +84,11 @@ Approve one existing decision you want future sessions to remember. Start a fres
 
 Adopt wires Cursor only when `~/.cursor` or a repository `.cursor/` exists; otherwise run `nauro setup cursor`. Cursor requires a working durable absolute Nauro executable for global MCP wiring. Claude/Codex retain their existing fallback behavior. Follow [Cursor migration](packages/nauro/README.md#cursor-migration) before changing legacy wiring.
 
-Run `nauro status` to inspect configuration and executable availability. See [agent workflows](https://nauro.ai/docs/agents-and-skills) and [setup details](https://nauro.ai/docs/quickstart).
+Check setup with `nauro status`. See [agent workflows](https://nauro.ai/docs/agents-and-skills) and [setup details](https://nauro.ai/docs/quickstart).
 
 The bundled `nauro-investigator` studies Claude and Codex logs for supported findings about Nauro use and development work. See the [investigator guide](docs/investigator.md) for a bounded first run and a research notebook that later runs can resume.
 
-An existing `AGENTS.md` is preserved unless you run `nauro sync`. Its `# Manual` section survives replacement.
+`nauro sync` preserves hand-written `AGENTS.md` files. To generate one, move yours aside before syncing. Keep custom rules under `# Manual`.
 
 ## Documentation
 

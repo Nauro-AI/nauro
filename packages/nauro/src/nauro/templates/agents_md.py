@@ -221,6 +221,12 @@ def _mask_header_timestamp(content: str) -> str:
     return "\n".join("" if line.startswith(HEADER_MARKER) else line for line in content.split("\n"))
 
 
+def has_generation_markers(content: str) -> bool:
+    """Require the generated header and footer in place, excluding examples in project notes."""
+    footer = content.rstrip().rpartition("\n")[2]
+    return content.startswith(f"# AGENTS.md\n{HEADER_MARKER}") and footer.startswith(FOOTER_MARKER)
+
+
 def agents_md_is_safe_to_replace(agents_md_path: Path) -> bool:
     if agents_md_path.is_symlink():
         return False
@@ -228,14 +234,11 @@ def agents_md_is_safe_to_replace(agents_md_path: Path) -> bool:
         return True
     if not agents_md_path.is_file():
         return False
-    content = read_text_lenient(agents_md_path)
-    return HEADER_MARKER in content and FOOTER_MARKER in content
+    return has_generation_markers(read_text_lenient(agents_md_path))
 
 
-def agents_md_skip_warning(repo_path: Path, *, overwrite_unmanaged: bool) -> str | None:
-    """Return the warning for a repo whose ``AGENTS.md`` must not be written, else ``None``.
-    Never writes through a pre-planted symlink, regardless of ``overwrite_unmanaged``.
-    """
+def agents_md_skip_warning(repo_path: Path) -> str | None:
+    """Return a warning when a repository's AGENTS.md must be left untouched."""
     if not repo_path.is_dir():
         return (
             f"  Warning: repo path does not exist, skipping AGENTS.md: {repo_path}\n"
@@ -245,7 +248,7 @@ def agents_md_skip_warning(repo_path: Path, *, overwrite_unmanaged: bool) -> str
     if refusal is not None:
         return f"  Warning: {refusal.message}"
     agents_md_path = repo_path / AGENTS_MD
-    if not overwrite_unmanaged and not agents_md_is_safe_to_replace(agents_md_path):
+    if not agents_md_is_safe_to_replace(agents_md_path):
         return (
             "  Warning: existing AGENTS.md is not Nauro-generated; "
             f"left unchanged: {agents_md_path}"
@@ -257,13 +260,11 @@ def regenerate_agents_md_for_project(
     project_key: str,
     store_path: Path,
     *,
-    overwrite_unmanaged: bool = False,
     bridge_sink: list[BridgeOutcome] | None = None,
     snapshot: GenerationSnapshotStore | None = None,
 ) -> list[Path]:
-    """Rewrite ``AGENTS.md`` in every repo of ``project_key``; returns the paths written, skipping
-    repos already matching apart from the header timestamp. An unmanaged file survives unless
-    ``overwrite_unmanaged``. ``bridge_sink`` observes the bridge every write ensures, one per path.
+    """Create missing AGENTS.md files and refresh managed ones, returning the repos updated.
+    Skip files unchanged apart from the timestamp. Each write contributes one bridge outcome.
     """
     display_name = project_key
     project_id: str | None = None
@@ -282,7 +283,7 @@ def regenerate_agents_md_for_project(
 
     for repo_str in repo_paths:
         repo_path = Path(repo_str)
-        if agents_md_skip_warning(repo_path, overwrite_unmanaged=overwrite_unmanaged) is not None:
+        if agents_md_skip_warning(repo_path) is not None:
             continue
         agents_md_path = repo_path / AGENTS_MD
         preserved = parse_preserved_sections(agents_md_path)
@@ -295,19 +296,10 @@ def regenerate_agents_md_for_project(
             section_order=preserved.order or None,
             generation_context=generation_context,
         )
-        # Content-conditional write: a managed file identical modulo the
-        # header timestamp means no store change reached it, so skip the
-        # rewrite and keep the existing bytes (and timestamp) stable. Gated
-        # on the marker line so an unmanaged file always falls through to
-        # the write: masking blanks the marker line, so without the gate a
-        # file missing only the marker would wrongly mask equal and never
-        # be reclaimed. The bridge below stays write-coupled, so a skipped
-        # repo is neither reported as updated nor re-bridged.
+        # Leave unchanged files byte-stable, including their original timestamp.
         if agents_md_path.is_file():
             existing = read_text_lenient(agents_md_path)
-            if HEADER_MARKER in existing and _mask_header_timestamp(
-                existing
-            ) == _mask_header_timestamp(content):
+            if _mask_header_timestamp(existing) == _mask_header_timestamp(content):
                 continue
         agents_md_path.write_text(content, encoding="utf-8")
         updated.append(repo_path)
@@ -332,10 +324,7 @@ def remove_generated_agents_md(repo_path: Path) -> str | None:
     if refusal is not None:
         return f"  {repo_path}: {refusal.message}"
     agents_md_path = repo_path / AGENTS_MD
-    if not agents_md_path.exists():
-        return None
-    if FOOTER_MARKER not in read_text_lenient(agents_md_path):
-        # Not a Nauro-generated file (or hand-rewritten past recognition); leave it.
+    if not agents_md_path.is_file() or not agents_md_is_safe_to_replace(agents_md_path):
         return None
     manual = parse_preserved_sections(agents_md_path).manual
     if manual:

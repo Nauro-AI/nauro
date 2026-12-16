@@ -86,14 +86,22 @@ def _probe_distinct_commands(
     return {cmd: nauro_command.probe_nauro_command(cmd, args=args) for cmd in commands}
 
 
-def _repo_has_generated_agents_md(repo: Path) -> bool:
-    """True when the repo's AGENTS.md carries the Nauro generation footer.
-    A missing file or one without the footer is not generated; an unreadable one raises.
-    """
-    from nauro.templates.agents_md import FOOTER_MARKER
+@dataclass(frozen=True)
+class _AgentsMdFile:
+    """The JSON count uses the footer. Sync requires both generation markers in place."""
 
-    text = read_text_or_absent(repo / "AGENTS.md", errors="replace")
-    return text is not None and FOOTER_MARKER in text
+    has_footer: bool = False
+    custom_path: Path | None = None
+
+
+def _repo_agents_md(repo: Path) -> _AgentsMdFile:
+    from nauro.templates.agents_md import FOOTER_MARKER, has_generation_markers
+
+    path = repo / "AGENTS.md"
+    text = read_text_or_absent(path, errors="replace")
+    if text is None:
+        return _AgentsMdFile()
+    return _AgentsMdFile(FOOTER_MARKER in text, None if has_generation_markers(text) else path)
 
 
 _NO_CODEX_HOOKS = _CodexHookState(False, False, ())
@@ -228,7 +236,7 @@ class _WiringSnapshot:
     cursor: json_mcp.McpWiring
     legacy_cursor: tuple[json_mcp.McpWiring, ...]
     hooks: _Probe[tuple[_CodexHookState, ...]]
-    agents: _Probe[int]
+    agents: _Probe[tuple[_AgentsMdFile, ...]]
     skills: _Probe[_SkillArtifacts]
     workflow_agents: _Probe[_SurfacePair]
     untrusted_commands: frozenset[str] = frozenset()
@@ -267,7 +275,7 @@ class _WiringSnapshot:
 
     @property
     def agents_generated(self) -> int:
-        return self.agents.value
+        return sum(file.has_footer for file in self.agents.value)
 
     @property
     def mcp_unreadable(self) -> tuple[UnreadableFileError, ...]:
@@ -445,7 +453,6 @@ def _agent_artifacts(repo_paths: list[Path]) -> _Probe[_SurfacePair]:
 def _collect_wiring(registry: _RegistryFacts) -> _WiringSnapshot:
     repos = registry.repos
     cursor_repos = list(repos) if cursor_configuration_found(repos) else []
-    generated = _probe_each(repos, _repo_has_generated_agents_md, False)
     wirings = [json_mcp.recorded_mcp_commands(repo) for repo in repos]
     snapshot = _WiringSnapshot(
         registry=registry,
@@ -457,7 +464,7 @@ def _collect_wiring(registry: _RegistryFacts) -> _WiringSnapshot:
         ),
         codex=_probe(lambda: _CodexGlobal(*codex_config.recorded_codex_command()), _CodexGlobal()),
         hooks=_probe_each(repos, _repo_codex_hook_state, _NO_CODEX_HOOKS),
-        agents=_Probe(sum(generated.value), generated.unreadable),
+        agents=_probe_each(repos, _repo_agents_md, _AgentsMdFile()),
         skills=_skill_artifacts(cursor_repos),
         workflow_agents=_agent_artifacts(cursor_repos),
     )
@@ -603,9 +610,15 @@ def _codex_hooks_status_line(snapshot: _WiringSnapshot, probes: _WiringProbeResu
 def _agents_status_line(snapshot: _WiringSnapshot) -> str:
     if snapshot.agents_unreadable:
         return _unknown_line("AGENTS.md", snapshot.agents_unreadable)
-    if snapshot.agents_generated:
-        return f"  AGENTS.md     active ({snapshot.agents_generated}/{snapshot.repo_count} repos)"
-    return "  AGENTS.md     inactive - run 'nauro sync'"
+    files = snapshot.agents.value
+    managed = sum(file.has_footer and file.custom_path is None for file in files)
+    custom = [file.custom_path for file in files if file.custom_path is not None]
+    if not custom and not managed:
+        return "  AGENTS.md     inactive - run 'nauro sync'"
+    detail = f"active ({managed}/{snapshot.repo_count} repos)" if managed else "custom"
+    lines = [f"  AGENTS.md     {detail}"]
+    lines.extend(f"    Sync leaves this file unchanged: {path}" for path in custom)
+    return "\n".join(lines)
 
 
 def _surface_detail(*pairs: _SurfacePair) -> str:

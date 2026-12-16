@@ -40,9 +40,9 @@ def sync(
         False, "--push-only", help="Push local changes without pulling remote files."
     ),
 ) -> None:
-    """Capture a snapshot and regenerate AGENTS.md in each associated repo, pulling before pushing
-    when cloud sync is configured. The only command that overwrites an unmanaged AGENTS.md, and
-    a # Manual section survives. Exits 1 on failure, 2 when the pull left files unwritten.
+    """Capture a snapshot. In each repo, create AGENTS.md if missing or refresh a Nauro-generated
+    file, keeping # Manual and ## Skills. Move a custom file aside to opt in. Cloud sync pulls
+    before pushing. Exits 1 on failure, 2 when the pull left files unwritten.
     """
     if status:
         _show_status(project)
@@ -75,7 +75,6 @@ def sync(
                 project_key,
                 store_path,
                 warn=lambda msg: typer.echo(msg, err=True),
-                overwrite_unmanaged=True,
                 bridge_sink=bridge_outcomes,
             )
 

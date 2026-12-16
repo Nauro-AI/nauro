@@ -87,8 +87,7 @@ def test_note_preserves_unmanaged_agents_md(tmp_path: Path, monkeypatch):
     scaffold_project_store("myproj", store)
     monkeypatch.chdir(repo)
 
-    # Marker-less seed: Nauro did not generate this file, so note must not
-    # rewrite it. Only `nauro sync` overwrites an unmanaged AGENTS.md.
+    # The Manual heading alone does not establish ownership.
     sentinel = b"# AGENTS.md\n\n# Manual\n\nHand-written guidance the user wrote.\n"
     (repo / "AGENTS.md").write_bytes(sentinel)
 

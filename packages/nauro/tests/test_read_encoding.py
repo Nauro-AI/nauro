@@ -21,6 +21,7 @@ from nauro.store.reader import _list_decisions, read_text_lenient
 from nauro.store.registry import register_project_v2
 from nauro.store.snapshot import capture_snapshot
 from nauro.templates.agents_md import (
+    generate_agents_md,
     parse_preserved_sections,
     regenerate_agents_md_for_project,
 )
@@ -111,17 +112,16 @@ def test_parse_preserved_sections_survives_non_utf8_manual(tmp_path: Path):
 def test_regenerate_survives_poisoned_existing_agents_md(tmp_path: Path):
     # Full sync path: a poisoned # Manual section in an existing AGENTS.md must
     # not crash regeneration, and the manual text must survive the round-trip.
-    # The seed carries no generation markers, so the sync-only overwrite grant
-    # is required to exercise the rewrite.
     repo = tmp_path / "repo"
     repo.mkdir()
     pid, store = register_project_v2("myproj", [repo])
     scaffold_project_store("myproj", store)
 
     agents_md = repo / "AGENTS.md"
-    agents_md.write_bytes(b"# AGENTS.md\n\nOld auto content\n\n# Manual\n\nKeep caf\xe9 note\n")
+    initial = generate_agents_md("myproj", "Old auto content", manual_section="Keep cafe note")
+    agents_md.write_bytes(initial.encode("utf-8").replace(b"cafe", b"caf\xe9"))
 
-    updated = regenerate_agents_md_for_project(pid, store, overwrite_unmanaged=True)
+    updated = regenerate_agents_md_for_project(pid, store)
 
     assert repo in updated
     regenerated = read_text_lenient(agents_md)
