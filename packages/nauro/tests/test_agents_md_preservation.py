@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from nauro.templates.agents_md import (
     generate_agents_md,
     parse_preserved_sections,
@@ -222,3 +224,25 @@ def test_regen_round_trip_preserves_user_edits_in_skills(tmp_path: Path):
     parsed_v2 = parse_preserved_sections(agents_md)
     assert parsed_v2.skills == parsed_v1.skills == skills_text
     assert parsed_v2.manual == parsed_v1.manual == "Manual."
+
+
+@pytest.mark.parametrize("ending", [" ---", " -----", "\n---", "\n-----"])
+def test_regen_preserves_trailing_hyphens_in_both_sections(tmp_path: Path, ending: str):
+    agents_md = tmp_path / "AGENTS.md"
+    manual = f"Manual notes{ending}"
+    skills = f"Skill notes{ending}"
+    agents_md.write_text(_full_agents_md(manual=manual, skills=skills))
+
+    parsed = parse_preserved_sections(agents_md)
+    regenerated = generate_agents_md(
+        PROJECT,
+        "fresh payload",
+        manual_section=parsed.manual,
+        skills_section=parsed.skills,
+        section_order=parsed.order,
+    )
+    agents_md.write_text(regenerated)
+
+    reparsed = parse_preserved_sections(agents_md)
+    assert reparsed.manual == parsed.manual == manual
+    assert reparsed.skills == parsed.skills == skills

@@ -412,7 +412,7 @@ def _extract_section_body(
 
     end = min(candidates) if candidates else len(rest)
     section = rest[:end].rstrip()
-    while section.endswith("---"):
-        section = section[:-3].rstrip()
+    if end == footer_pos and (section == "---" or section.endswith("\n---")):
+        section = section[:-3]
     section = section.strip()
     return section if section else None
