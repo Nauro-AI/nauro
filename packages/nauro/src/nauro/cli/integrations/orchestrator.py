@@ -8,7 +8,11 @@ from pathlib import Path
 from nauro.cli.integrations.agents import materialize_agents, materialize_agents_cursor_for_repo
 from nauro.cli.integrations.claude_hooks import materialize_hooks_claude_code
 from nauro.cli.integrations.claude_user_config import _prune_redundant_user_scope_mcp
-from nauro.cli.integrations.codex_config import _configure_codex, codex_config_path
+from nauro.cli.integrations.codex_config import (
+    _configure_codex,
+    codex_config_path,
+    read_codex_nauro_entry,
+)
 from nauro.cli.integrations.codex_hooks import _nearest_codex_hooks_repo, materialize_hooks_codex
 from nauro.cli.integrations.cursor import configure_cursor, cursor_configuration_found
 from nauro.cli.integrations.json_mcp import _configure_mcp
@@ -30,12 +34,15 @@ from nauro.setup.outcomes import (
     AgentsMdOutcome,
     ArtifactOutcome,
     BridgeOutcome,
+    CodexConfigKind,
+    CodexConfigOutcome,
     CursorSkippedOutcome,
     JsonMcpKind,
     JsonMcpOutcome,
     RawLine,
     WriteFailure,
 )
+from nauro.store.local_files import UnreadableFileError
 from nauro.store.registry import get_repo_paths
 from nauro.store.resolution import resolve_from_cwd
 from nauro.sync.generation_guidance import check_guidance_available
@@ -156,6 +163,38 @@ def cursor_surfaces(
     return outcomes
 
 
+def _preserved_codex_line(config_path: Path, registered: set[str] | None) -> RawLine:
+    """The line reporting a shared Codex entry kept for other projects."""
+    registered_count = len(registered) if registered is not None else 0
+    count_phrase = (
+        "1 nauro project" if registered_count == 1 else f"{registered_count} nauro projects"
+    )
+    evidence = (
+        f"{count_phrase} registered"
+        if registered is not None
+        else "registry evidence is unreadable"
+    )
+    return RawLine(
+        f"Codex: preserved nauro entry in {config_path} ({evidence}; "
+        "run 'nauro setup all --remove' on the last project to clear this "
+        "user-global entry)"
+    )
+
+
+def _codex_remove_outcome(registered: set[str] | None) -> ArtifactOutcome:
+    """Outcome for removing Codex wiring while other projects remain registered."""
+    config_path = codex_config_path()
+    try:
+        entry_absent = read_codex_nauro_entry(config_path) is None
+    except UnreadableFileError:
+        # Symlinked, unreadable or unparsable: unknown, so keep the
+        # preserved line rather than claim there is nothing to remove.
+        entry_absent = False
+    if entry_absent:
+        return CodexConfigOutcome(CodexConfigKind.NOTHING_TO_REMOVE, config_path)
+    return _preserved_codex_line(config_path, registered)
+
+
 def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     """Wire the user-global Codex MCP entry and per-repo Codex hooks.
     Resolves the project internally, since the Codex config is shared by every registered
@@ -176,23 +215,7 @@ def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     # last project goes through 'nauro setup all --remove'.
     registered = _registered_project_keys() if remove else set()
     if registered is None or registered:
-        registered_count = len(registered) if registered is not None else 0
-        config_path = codex_config_path()
-        count_phrase = (
-            "1 nauro project" if registered_count == 1 else f"{registered_count} nauro projects"
-        )
-        evidence = (
-            f"{count_phrase} registered"
-            if registered is not None
-            else "registry evidence is unreadable"
-        )
-        outcomes.append(
-            RawLine(
-                f"Codex: preserved nauro entry in {config_path} ({evidence}; "
-                "run 'nauro setup all --remove' on the last project to clear this "
-                "user-global entry)"
-            )
-        )
+        outcomes.append(_codex_remove_outcome(registered))
     else:
         outcomes.append(_configure_codex(remove=remove))
 

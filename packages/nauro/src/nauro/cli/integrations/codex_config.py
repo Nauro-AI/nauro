@@ -112,6 +112,32 @@ def _apply_nauro_entry(
         table.trivia.indent = ""
 
 
+def read_codex_nauro_entry(config_path: Path | None = None) -> _CodexNauroEntry | None:
+    """Return the typed ``mcp_servers.nauro`` entry, or ``None`` when there is none.
+    A missing file or a config without the entry returns ``None``; a symlinked,
+    unreadable or unparsable file raises ``UnreadableFileError`` instead."""
+    config_path = config_path or codex_config_path()
+    try:
+        is_symlink = find_file_symlink(config_path) is not None
+        raw = None if is_symlink else config_path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise UnreadableFileError(config_path, str(exc)) from exc
+    if is_symlink or raw is None:
+        raise UnreadableFileError(config_path, "config file is a symlink")
+    try:
+        # unwrap() checks the whole document here: tomlkit can otherwise
+        # defer a duplicate-key error to a later lookup, outside the try.
+        document = tomlkit.parse(raw.decode("utf-8")).unwrap()
+        servers = document.get("mcp_servers")
+    except (UnicodeDecodeError, TOMLKitError, RecursionError) as exc:
+        raise UnreadableFileError(config_path, str(exc)) from exc
+    if not isinstance(servers, dict) or "nauro" not in servers:
+        return None
+    return _parse_codex_nauro_entry(servers.get("nauro"))
+
+
 def _configure_codex(
     *,
     remove: bool,
