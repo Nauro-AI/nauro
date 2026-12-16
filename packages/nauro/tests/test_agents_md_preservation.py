@@ -246,3 +246,18 @@ def test_regen_preserves_trailing_hyphens_in_both_sections(tmp_path: Path, endin
     reparsed = parse_preserved_sections(agents_md)
     assert reparsed.manual == parsed.manual == manual
     assert reparsed.skills == parsed.skills == skills
+
+
+def test_manual_excludes_separator_when_attribution_is_missing(tmp_path: Path):
+    agents_md = tmp_path / "AGENTS.md"
+    agents_md.write_text("# Manual\n\nNotes\n\n---\n")
+
+    assert parse_preserved_sections(agents_md).manual == "Notes"
+
+
+def test_manual_excludes_indented_footer_separator(tmp_path: Path):
+    agents_md = tmp_path / "AGENTS.md"
+    initial = _full_agents_md(manual="Notes")
+    agents_md.write_text(initial.replace("\n---\n", "\n  ---  \n"))
+
+    assert parse_preserved_sections(agents_md).manual == "Notes"
