@@ -25,6 +25,8 @@ uv tool install nauro
 
 No `uv`? Install it with `curl -LsSf https://astral.sh/uv/install.sh | sh` (macOS/Linux) or the [PowerShell line](https://docs.astral.sh/uv/getting-started/installation/) on Windows. Already on Python 3.10+? `pipx install nauro` (or `pip install nauro`) works too.
 
+Run `nauro --help` to find the bundled `AGENTS.md` guide to using the CLI and MCP tools. It works offline and is separate from each repository's project instructions.
+
 ## Try the demo (optional)
 
 Pennykeep is the fictional budgeting app bundled with Nauro.

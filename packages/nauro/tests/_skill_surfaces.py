@@ -14,6 +14,7 @@ from pathlib import Path
 
 from nauro_core import MCP_INSTRUCTIONS_STATIC
 
+from nauro.cli.main import AGENT_GUIDE
 from nauro.skills import (
     load_adopt_body,
     load_context_body,
@@ -30,6 +31,7 @@ def load_docs_adopt_prompt() -> str:
 
 
 SKILL_SURFACES: dict[str, Callable[[], str]] = {
+    "guide/AGENTS.md": lambda: AGENT_GUIDE.read_text(encoding="utf-8"),
     "adopt_body.md": load_adopt_body,
     "ship_task_body.md": load_ship_task_body,
     "context_body.md": load_context_body,
