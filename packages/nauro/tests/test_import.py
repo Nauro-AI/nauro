@@ -1023,9 +1023,7 @@ def test_import_adr_empty_title_heading_is_skipped(
     assert len(decisions) == 1  # only the scaffold decision
 
 
-def test_import_adr_non_breaking_space_after_hash(
-    scaffolded_store: Path, tmp_path: Path
-):
+def test_import_adr_non_breaking_space_after_hash(scaffolded_store: Path, tmp_path: Path):
     """A non-breaking space after '#' still separates the title."""
     adr_dir = tmp_path / "nbsp_adrs"
     adr_dir.mkdir()
@@ -1038,7 +1036,25 @@ def test_import_adr_non_breaking_space_after_hash(
     decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
     assert len(decisions) == 2
     assert decisions[1].name == "002-use-redis.md"
-    assert "Use Redis" in decisions[1].read_text(encoding="utf-8")
+    imported = decisions[1].read_text(encoding="utf-8")
+    from nauro_core.decision_model import parse_decision
+    assert parse_decision(imported, decisions[1].name).title == "Use Redis"
+
+
+def test_import_adr_form_feed_after_hash(scaffolded_store: Path, tmp_path: Path):
+    """A form feed after '#' does not end the heading line."""
+    adr_dir = tmp_path / "form_feed_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-redis.md").write_text("#\f1. Use Redis\n", encoding="utf-8")
+    counts = _import_adrs(adr_dir, scaffolded_store)
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 0
+    decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
+    assert len(decisions) == 2
+    assert decisions[1].name == "002-use-redis.md"
+    imported = decisions[1].read_text(encoding="utf-8")
+    from nauro_core.decision_model import parse_decision
+    assert parse_decision(imported, decisions[1].name).title == "Use Redis"
 
 
 MADR_TEMPLATE_RATIONALE = (
