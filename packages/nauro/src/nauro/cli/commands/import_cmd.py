@@ -448,7 +448,7 @@ def _extract_adr_title(content: str) -> str | None:
     # The first # heading decides: an empty one has no title, and the
     # next line is not promoted to one.
     title = None
-    for line in content.splitlines():
+    for line in content.split("\n"):
         if line.startswith("#") and (len(line) == 1 or line[1].isspace()):
             title = line[1:].strip()
             break
