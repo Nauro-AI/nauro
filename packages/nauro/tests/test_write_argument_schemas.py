@@ -147,3 +147,11 @@ def test_state_revision_schema_matches_runtime(revision):
         "Optional state revision from an authorized read; "
         "defaults to the installed replica's revision."
     )
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t"])
+def test_validate_write_arguments_rejects_blank_update_state_delta(blank: str) -> None:
+    from nauro.sync.write_arguments import validate_write_arguments
+
+    with pytest.raises(ValueError, match="Delta is blank"):
+        validate_write_arguments("update_state", {"delta": blank})
