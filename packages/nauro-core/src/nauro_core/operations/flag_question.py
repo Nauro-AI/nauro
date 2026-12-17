@@ -68,6 +68,8 @@ def flag_question(
         )
 
     assert question is not None  # narrowed by has_question above.
+    if "\n" in question or "\r" in question:
+        return _reject("Question must be a single line (no line breaks).")
     content = store.read_file(OPEN_QUESTIONS_MD) or OPEN_QUESTIONS_DEFAULT_BODY
     parsed = OpenQuestionsFile.parse(content)
 
