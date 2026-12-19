@@ -31,15 +31,15 @@ def parse_json_list_of_dicts(raw: str, flag_name: str) -> list[dict]:
             raise typer.BadParameter(f"{flag_name}: stdin closed without input")
     elif raw.startswith("@"):
         path = Path(raw[1:])
-        if not path.exists() or not path.is_file():
-            raise typer.BadParameter(f"{flag_name}: file '{path}' does not exist")
         try:
+            if not path.exists() or not path.is_file():
+                raise typer.BadParameter(f"{flag_name}: file '{path}' does not exist")
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
             raise typer.BadParameter(f"{flag_name}: file '{path}' is not valid UTF-8") from exc
         except OSError as exc:
             raise typer.BadParameter(
-                f"{flag_name}: file '{path}' cannot be read ({exc.strerror})"
+                f"{flag_name}: file '{path}' cannot be read ({exc.strerror or exc})"
             ) from exc
 
     else:
