@@ -996,6 +996,69 @@ def test_import_adr_empty_directory(scaffolded_store: Path, tmp_path: Path):
     assert len(decisions) == 1
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        "#\n\n## Context\n\nLocal only.\n",
+        "#   \n\nSome ordinary text.\n",
+        "#\n# Other\n",
+    ],
+)
+def test_import_adr_empty_title_heading_is_skipped(
+    scaffolded_store: Path, tmp_path: Path, content: str
+):
+    """An empty '#' heading has no title; the next line is not promoted to one."""
+    adr_dir = tmp_path / "empty_title_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-empty.md").write_text(content, encoding="utf-8")
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {
+        "imported": 0,
+        "skipped": 1,
+        "_skipped_reasons": ["0001-empty.md: no title heading found"],
+    }
+    decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
+    assert len(decisions) == 1  # only the scaffold decision
+
+
+def test_import_adr_non_breaking_space_after_hash(scaffolded_store: Path, tmp_path: Path):
+    """A non-breaking space after '#' still separates the title."""
+    adr_dir = tmp_path / "nbsp_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-redis.md").write_text(
+        "#\u00a01. Use Redis\n\n## Decision\n\nUse Redis.\n", encoding="utf-8"
+    )
+    counts = _import_adrs(adr_dir, scaffolded_store)
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 0
+    decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
+    assert len(decisions) == 2
+    assert decisions[1].name == "002-use-redis.md"
+    imported = decisions[1].read_text(encoding="utf-8")
+    from nauro_core.decision_model import parse_decision
+
+    assert parse_decision(imported, decisions[1].name).title == "Use Redis"
+
+
+def test_import_adr_form_feed_after_hash(scaffolded_store: Path, tmp_path: Path):
+    """A form feed after '#' does not end the heading line."""
+    adr_dir = tmp_path / "form_feed_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-redis.md").write_text("#\f1. Use Redis\n", encoding="utf-8")
+    counts = _import_adrs(adr_dir, scaffolded_store)
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 0
+    decisions = sorted((scaffolded_store / "decisions").glob("*.md"))
+    assert len(decisions) == 2
+    assert decisions[1].name == "002-use-redis.md"
+    imported = decisions[1].read_text(encoding="utf-8")
+    from nauro_core.decision_model import parse_decision
+
+    assert parse_decision(imported, decisions[1].name).title == "Use Redis"
+
+
 MADR_TEMPLATE_RATIONALE = (
     "Decisions are scattered across chat threads.\n\n"
     "Chosen option: MADR, because it is lightweight.\n\n"

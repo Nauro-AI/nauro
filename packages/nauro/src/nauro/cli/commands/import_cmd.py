@@ -445,10 +445,15 @@ def _strip_adr_front_matter(content: str) -> str:
 
 def _extract_adr_title(content: str) -> str | None:
     """Extract title from the first # heading, stripping any leading number prefix."""
-    m = re.search(r"^#\s+(.+)$", content, re.MULTILINE)
-    if not m:
+    # The first # heading decides: an empty one has no title, and the
+    # next line is not promoted to one.
+    title = None
+    for line in content.split("\n"):
+        if line.startswith("#") and (len(line) == 1 or line[1].isspace()):
+            title = line[1:].strip()
+            break
+    if not title:
         return None
-    title = m.group(1).strip()
     # Strip leading number prefix like "1. " or "0001 - " or "1: "
     title = re.sub(r"^\d+[\.\:\-\s]+\s*", "", title).strip()
     return title if title else None
