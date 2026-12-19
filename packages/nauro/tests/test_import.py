@@ -1001,7 +1001,7 @@ def test_import_adr_empty_directory(scaffolded_store: Path, tmp_path: Path):
     [
         "#\n\n## Context\n\nLocal only.\n",
         "#   \n\nSome ordinary text.\n",
-            "#\n# Other\n",
+        "#\n# Other\n",
     ],
 )
 def test_import_adr_empty_title_heading_is_skipped(
@@ -1038,6 +1038,7 @@ def test_import_adr_non_breaking_space_after_hash(scaffolded_store: Path, tmp_pa
     assert decisions[1].name == "002-use-redis.md"
     imported = decisions[1].read_text(encoding="utf-8")
     from nauro_core.decision_model import parse_decision
+
     assert parse_decision(imported, decisions[1].name).title == "Use Redis"
 
 
@@ -1054,6 +1055,7 @@ def test_import_adr_form_feed_after_hash(scaffolded_store: Path, tmp_path: Path)
     assert decisions[1].name == "002-use-redis.md"
     imported = decisions[1].read_text(encoding="utf-8")
     from nauro_core.decision_model import parse_decision
+
     assert parse_decision(imported, decisions[1].name).title == "Use Redis"
 
 
