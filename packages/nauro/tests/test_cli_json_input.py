@@ -113,3 +113,53 @@ def test_at_sigil_pointing_at_directory_rejects(tmp_path: Path) -> None:
     assert "--rejected" in msg
     assert "does not exist" in msg
     assert str(sub) in msg
+
+
+def test_at_sigil_unreadable_file_rejects(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / "choices.json"
+    target.write_text("[]", encoding="utf-8")
+
+    def fake_read_text(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "read_text", fake_read_text)
+    with pytest.raises(typer.BadParameter) as excinfo:
+        parse_json_list_of_dicts(f"@{target}", "--rejected")
+    msg = str(excinfo.value)
+    assert "--rejected" in msg
+    assert "cannot be read" in msg
+    assert "Permission denied" in msg
+    assert str(target) in msg
+
+
+def test_at_sigil_exists_check_permission_error_rejects(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / "locked" / "choices.json"
+
+    def fake_exists(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "exists", fake_exists)
+    with pytest.raises(typer.BadParameter) as excinfo:
+        parse_json_list_of_dicts(f"@{target}", "--rejected")
+    msg = str(excinfo.value)
+    assert "--rejected" in msg
+    assert "cannot be read" in msg
+    assert "Permission denied" in msg
+    assert str(target) in msg
+
+
+def test_at_sigil_oserror_without_strerror_keeps_message(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / "choices.json"
+    target.write_text("[]", encoding="utf-8")
+
+    def fake_read_text(self, *args, **kwargs):
+        raise PermissionError("Access denied by policy")
+
+    monkeypatch.setattr(Path, "read_text", fake_read_text)
+    with pytest.raises(typer.BadParameter) as excinfo:
+        parse_json_list_of_dicts(f"@{target}", "--rejected")
+    msg = str(excinfo.value)
+    assert "--rejected" in msg
+    assert "cannot be read" in msg
+    assert "Access denied by policy" in msg
+    assert "(None)" not in msg
