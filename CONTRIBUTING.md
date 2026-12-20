@@ -136,7 +136,7 @@ Better error text and new tests around these areas are welcome. Changes to their
   - the import-linter contracts in each package's `.importlinter`
 - **Code carries no history.** No dates, issue or pull request numbers, or "this used to break" notes in code or docstrings. That belongs in the commit message and the pull request.
 - **Plain ASCII hyphens** in CLI output and docs. No em-dashes.
-- **Python 3.10 stays supported.**
+- **Keep Python 3.10 compatibility through nauro 1.23.5.** A later release will raise the minimum Python version to 3.11 for both packages.
 - **Skill files:** the copies under `.claude/`, `.agents/` and `.cursor/` are generated. Edit the source under `packages/nauro/src/nauro/skills/`; if the skill drift test fails, it prints the command that re-renders each copy.
 - **Standalone skills:** `skills/` holds hand-written skills that work without Nauro. They are edited in place, and they are not rendered or shipped in the package.
 
