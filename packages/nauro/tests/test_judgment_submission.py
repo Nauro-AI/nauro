@@ -393,6 +393,22 @@ def test_soft_lock_is_refused_before_send(home, monkeypatch):
     transport.submit.assert_not_called()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="flock is a POSIX call")
+def test_filesystem_without_flock_is_refused_before_send(home, monkeypatch):
+    import fcntl
+
+    def no_flock(fd, operation):
+        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
+
+    record = _prepared()
+    records._record_path(record.scope).with_suffix(".lock").unlink()
+    monkeypatch.setattr(fcntl, "flock", no_flock)
+    transport = Mock()
+    with pytest.raises(records.SubmissionRecordError, match="Native submission locking"):
+        submission.submit_judgment(record.scope, transport)
+    transport.submit.assert_not_called()
+
+
 def test_missing_record_never_becomes_a_new_submission(home):
     scope = records.SubmissionScope(project_id=PROJECT, user_id=USER, operation_id="missing")
     assert records.read_submission(scope) is None
