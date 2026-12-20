@@ -245,17 +245,33 @@ def list_submissions(project_id: str, user_id: str) -> tuple[JudgmentSubmission,
 
 
 @contextmanager
+def native_submission_lock(lock_path: Path, unavailable: str) -> Iterator[None]:
+    """Hold a nonblocking native lock, refusing soft locking with ``unavailable``."""
+    lock: BaseFileLock = FileLock(str(lock_path), timeout=0, mode=0o600, fallback_to_soft=False)
+    if type(lock) not in (UnixFileLock, WindowsFileLock):
+        raise SubmissionRecordError(unavailable)
+    entered = False
+    try:
+        with lock:
+            entered = True
+            if type(lock) not in (UnixFileLock, WindowsFileLock):
+                raise SubmissionRecordError(unavailable)
+            yield
+    except OSError as exc:
+        if entered or exc.errno != errno.ENOSYS:
+            raise
+        raise SubmissionRecordError(unavailable) from exc
+
+
+@contextmanager
 def submission_lock(scope: SubmissionScope) -> Iterator[None]:
     """Serialize one item's durable transitions and transport calls."""
     require_submission_actor(scope.user_id)
     path = _record_path(scope)
     _ensure_directory(path.parent)
-    lock: BaseFileLock = FileLock(str(path.with_suffix(".lock")), timeout=0, mode=0o600)
-    if type(lock) not in (UnixFileLock, WindowsFileLock):
-        raise SubmissionRecordError("Native submission locking is unavailable.")
-    with lock:
-        if type(lock) not in (UnixFileLock, WindowsFileLock):
-            raise SubmissionRecordError("Native submission locking is unavailable.")
+    with native_submission_lock(
+        path.with_suffix(".lock"), "Native submission locking is unavailable."
+    ):
         _directory_sync(path.parent)
         yield
 

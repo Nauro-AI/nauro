@@ -15,6 +15,7 @@ import pytest
 from filelock import SoftFileLock, Timeout
 
 from nauro.store import stack_records as records
+from nauro.store import submission_records
 from nauro.store.stack_contract import StackTransportError, stack_payload, verify_stack_response
 from nauro.store.submission_records import (
     SubmissionActorMismatchError,
@@ -275,7 +276,7 @@ def test_native_lock_and_corruption_refuse_before_network(home, monkeypatch):
         with pytest.raises(Timeout):
             with records.stack_submission_lock(record.scope):
                 pass
-    monkeypatch.setattr(records, "FileLock", SoftFileLock)
+    monkeypatch.setattr(submission_records, "FileLock", SoftFileLock)
     with pytest.raises(SubmissionRecordError):
         with records.stack_submission_lock(record.scope):
             pass
@@ -285,6 +286,23 @@ def test_native_lock_and_corruption_refuse_before_network(home, monkeypatch):
     path.write_text(json.dumps(raw))
     with pytest.raises(SubmissionRecordCorruptError):
         records.read_stack_submission(record.scope)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock is a POSIX call")
+def test_filesystem_without_flock_is_refused(home, monkeypatch):
+    import fcntl
+
+    def no_flock(fd, operation):
+        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
+
+    record = _prepared()
+    records._record_path(record.scope).with_suffix(".lock").unlink()
+    monkeypatch.setattr(fcntl, "flock", no_flock)
+    with (
+        pytest.raises(SubmissionRecordError, match="Native stack submission locking"),
+        records.stack_submission_lock(record.scope),
+    ):
+        pass
 
 
 def test_restart_recovers_observation_without_send(home):

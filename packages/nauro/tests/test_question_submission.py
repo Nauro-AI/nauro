@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import stat
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
@@ -14,6 +15,7 @@ import pytest
 from filelock import SoftFileLock, Timeout
 
 from nauro.store import question_records as records
+from nauro.store import submission_records
 from nauro.store.question_contract import (
     QuestionTransportError,
     question_payload,
@@ -361,7 +363,7 @@ def test_native_lock_and_corruption_refuse_before_network(home, monkeypatch):
         with pytest.raises(Timeout):
             with records.question_submission_lock(record.scope):
                 pass
-    monkeypatch.setattr(records, "FileLock", SoftFileLock)
+    monkeypatch.setattr(submission_records, "FileLock", SoftFileLock)
     with pytest.raises(SubmissionRecordError):
         with records.question_submission_lock(record.scope):
             pass
@@ -371,6 +373,23 @@ def test_native_lock_and_corruption_refuse_before_network(home, monkeypatch):
     path.write_text(json.dumps(raw))
     with pytest.raises(SubmissionRecordCorruptError):
         records.read_question_submission(record.scope)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock is a POSIX call")
+def test_filesystem_without_flock_is_refused(home, monkeypatch):
+    import fcntl
+
+    def no_flock(fd, operation):
+        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
+
+    record = _prepared()
+    records._record_path(record.scope).with_suffix(".lock").unlink()
+    monkeypatch.setattr(fcntl, "flock", no_flock)
+    with (
+        pytest.raises(SubmissionRecordError, match="Native question submission locking"),
+        records.question_submission_lock(record.scope),
+    ):
+        pass
 
 
 def test_account_change_during_transport_preserves_uncertainty(home):

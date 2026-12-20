@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from filelock import BaseFileLock, FileLock, UnixFileLock, WindowsFileLock
 from nauro_core.identifiers import IdentifierKind, validate_identifier
 from nauro_core.provenance import validate_utc_timestamp
 from pydantic import (
@@ -43,6 +42,7 @@ from nauro.store.submission_records import (
     SubmissionRecordError,
     _directory_sync,
     _ensure_directory,
+    native_submission_lock,
     require_submission_actor,
 )
 
@@ -182,12 +182,9 @@ def question_submission_lock(
     require_actor(scope.user_id)
     path = _record_path(scope)
     _ensure_directory(path.parent)
-    lock: BaseFileLock = FileLock(str(path.with_suffix(".lock")), timeout=0, mode=0o600)
-    if type(lock) not in (UnixFileLock, WindowsFileLock):
-        raise SubmissionRecordError("Native question submission locking is unavailable.")
-    with lock:
-        if type(lock) not in (UnixFileLock, WindowsFileLock):
-            raise SubmissionRecordError("Native question submission locking is unavailable.")
+    with native_submission_lock(
+        path.with_suffix(".lock"), "Native question submission locking is unavailable."
+    ):
         _directory_sync(path.parent)
         require_actor(scope.user_id)
         yield
