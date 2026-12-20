@@ -20,7 +20,7 @@ from nauro.sync.question_writes import execute_question_write
 from nauro.sync.share_writes import execute_share_write
 from nauro.sync.stack_writes import execute_stack_write
 from nauro.sync.state_transport import HttpStateTransport
-from nauro.sync.write_arguments import validate_write_arguments
+from nauro.sync.write_arguments import blank_state_rejection_reason, validate_write_arguments
 from nauro.sync.write_failures import write_failure
 from nauro.sync.write_revision import capture_write_revision
 
@@ -78,6 +78,16 @@ def generation_write(
     mode = arguments.get("request_mode") or "submit"
     content = {key: arguments[key] for key in CONTENT[family] if arguments.get(key) is not None}
     operation_id, digest = arguments.get("operation_id"), arguments.get("payload_digest")
+    if operation == "update_state" and mode == "submit":
+        delta = content.get("delta")
+        if not isinstance(delta, str) or not delta.strip():
+            return {
+                "status": "rejected",
+                "error": {
+                    "kind": "rejected",
+                    "reason": blank_state_rejection_reason("Delta"),
+                },
+            }
     with ExitStack() as sessions:
         try:
             session = sessions.enter_context(GenerationTransferSession(binding))
