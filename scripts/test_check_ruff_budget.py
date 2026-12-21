@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 import tempfile
+import tomllib
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -21,11 +21,6 @@ from check_ruff_budget import (
     read_baseline,
     write_baseline,
 )
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 PERMANENT_IGNORES = {"TRY003", "PLR0913"}
 TEST_EXEMPTIONS = {"packages/*/tests/**": ["PLR0915", "C901", "BLE001"]}

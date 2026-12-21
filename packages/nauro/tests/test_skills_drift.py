@@ -1222,7 +1222,7 @@ RETIRED_PHRASES = [
     ("nauro extract", "the extract command was retired"),
     ("[extraction]", "the [extraction] extra was retired"),
     ("Anthropic SDK", "Anthropic SDK was dropped as runtime dep"),
-    ("Python 3.11+", "the Python floor was lowered to 3.10"),
+    ("Python 3.10+", "the Python floor was raised to 3.11"),
     (
         "propose_decision(title, rationale, rejected,",
         "propose_decision became operation-aware; rejected/confidence are no longer positional",

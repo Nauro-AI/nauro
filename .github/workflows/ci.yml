@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -309,15 +309,15 @@ jobs:
           packages/nauro/tests/test_generation_decision_routing.py
           packages/nauro/tests/test_submission_records_windows.py -v --tb=short
 
-  test-sync-path-admission-windows-python310:
+  test-sync-path-admission-windows-python311:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v6
-      - run: uv python install 3.10
-      - run: uv sync --locked --package nauro --all-extras --python 3.10
+      - run: uv python install 3.11
+      - run: uv sync --locked --package nauro --all-extras --python 3.11
       - run: >-
           uv run --no-sync --package nauro pytest
           packages/nauro/tests/test_generation_migration_assessment.py

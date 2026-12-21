@@ -348,7 +348,7 @@ _CANONICAL_EXTRA_CHARS = frozenset("-._")
 # digits are not decoration: Windows treats COM\u00b9 and COM\u00b2 as the same
 # devices as COM1 and COM2, and they pass an alphanumeric check. This is spelled
 # out rather than delegated to ``PureWindowsPath.is_reserved`` because that
-# method is deprecated from 3.13 and this package supports 3.10 upward.
+# method is deprecated from 3.13 and this package supports 3.11 upward.
 _DEVICE_DIGITS = tuple("123456789") + ("\u00b9", "\u00b2", "\u00b3")
 _RESERVED_DEVICE_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}

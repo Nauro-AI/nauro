@@ -37,10 +37,9 @@ MAX_DESCRIPTION_CHARS = 100
 def project_version(pyproject_text: str) -> str:
     """Return ``[project].version`` from pyproject text.
 
-    Stdlib-only line parser (no ``tomllib``) so the guard runs on the whole
-    ``requires-python >= 3.10`` range, including 3.10 where ``tomllib`` is
-    absent. Reads the ``version`` key only within the ``[project]`` table, so a
-    ``version`` under another table (e.g. ``[build-system]``) is not matched.
+    Minimal line parser. Reads the ``version`` key only within the ``[project]``
+    table, so a ``version`` under another table (e.g. ``[build-system]``) is not
+    matched.
     """
     in_project = False
     for line in pyproject_text.splitlines():

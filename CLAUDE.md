@@ -6,8 +6,8 @@ Nauro is a versioned project context system for AI coding agents. This is a `uv`
 
 | Package | Path | Python | Purpose |
 |---|---|---|---|
-| `nauro` | `packages/nauro/` | 3.10+ | CLI + local MCP server (stdio). Reads/writes `~/.nauro/projects/` |
-| `nauro-core` | `packages/nauro-core/` | 3.10+ | Shared pure-Python logic: parsing, validation, context assembly, constants. No I/O; compute-only deps. |
+| `nauro` | `packages/nauro/` | 3.11+ | CLI + local MCP server (stdio). Reads/writes `~/.nauro/projects/` |
+| `nauro-core` | `packages/nauro-core/` | 3.11+ | Shared pure-Python logic: parsing, validation, context assembly, constants. No I/O; compute-only deps. |
 
 Each package has its own `pyproject.toml` and test suite; `packages/nauro/` also carries a package-level `CLAUDE.md` (nauro-core does not). The hosted MCP server is maintained outside this repository.
 
@@ -66,7 +66,7 @@ User config lives at `~/.nauro/config.json` (written by `nauro auth login` and o
 
 ## Stack
 
-- CLI: Python 3.10+, Typer
+- CLI: Python 3.11+, Typer
 - MCP server: local stdio transport (FastMCP), spawned by the MCP client
 - Storage: flat markdown + JSON snapshots
 - Templating: f-strings and Python string templates — no Jinja2

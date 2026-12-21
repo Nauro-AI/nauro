@@ -24,8 +24,7 @@ from nauro_core.constants import (
 # Snapshot shape. These annotate the existing dict literals only; the dict is a
 # plain dict at runtime and the key order is unchanged, so the on-disk byte
 # order is preserved. Module-private (not in ``__all__``). ``version`` is a
-# conditional key, so it lives on a ``total=False`` subclass (3.10 target: mixed
-# totality, not ``NotRequired``).
+# conditional key, so it lives on a ``total=False`` subclass.
 class SnapshotBase(TypedDict):
     """The always-present keys of a serialized snapshot."""
 
