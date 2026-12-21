@@ -22,7 +22,7 @@ from check_ruff_budget import (
     write_baseline,
 )
 
-PERMANENT_IGNORES = {"TRY003", "PLR0913"}
+PERMANENT_IGNORES = {"TRY003", "PLR0913", "UP017", "UP042"}
 TEST_EXEMPTIONS = {"packages/*/tests/**": ["PLR0915", "C901", "BLE001"]}
 ROOT = Path(__file__).resolve().parents[1]
 
