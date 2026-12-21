@@ -28,8 +28,7 @@ select = [
 # are ignored here and re-selected by that script.
 ignore = [
     "TRY003", "PLR0913",
-    # The 3.10-compatible forms stay on purpose: UP042 would change str() on
-    # enum members, and UP017 is pure churn.
+    # UP042 would change str() on enum members, and UP017 is pure churn.
     "UP017", "UP042",
     "B008", "B904", "B905", "BLE001", "C901", "E501",
     "N818", "PERF401", "PERF403", "PLR0911", "PLR0912", "PLR0915",
