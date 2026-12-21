@@ -278,7 +278,7 @@ def _native_control_lock(store_path: Path, path: Path, timeout: float) -> Iterat
         raise
     finally:
         failure: BaseException | None = None
-        if acquired:
+        if acquired or lock.is_locked:
             try:
                 lock.release()
                 _validate_managed_path(store_path, path)

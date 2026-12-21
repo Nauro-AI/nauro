@@ -398,25 +398,55 @@ def test_unix_lock_is_stock_and_preserves_its_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fcntl fault injection")
-def test_interrupted_acquisition_releases_the_lock_and_its_descriptors(tmp_path, monkeypatch):
+def test_interrupted_flock_releases_the_lock_and_its_descriptor(tmp_path, monkeypatch):
     import fcntl
 
     binding = _binding(tmp_path / PROJECT_ID)
     path = _layout(binding.store_path).control_lock
-    flock = fcntl.flock
+    flock, descriptors = fcntl.flock, []
 
     def interrupted(descriptor: int, operation: int) -> None:
         flock(descriptor, operation)
         if operation & fcntl.LOCK_EX:
+            descriptors.append(descriptor)
             raise KeyboardInterrupt
 
-    before = set(os.listdir("/dev/fd"))
     with monkeypatch.context() as patched:
         patched.setattr(fcntl, "flock", interrupted)
         with pytest.raises(KeyboardInterrupt), _locked(binding, timeout=0):
             pytest.fail("Interrupted acquisition admitted control reads")
-    assert set(os.listdir("/dev/fd")) == before
+    (descriptor,) = descriptors
+    with pytest.raises(OSError) as closed:
+        os.fstat(descriptor)
+    assert closed.value.errno == errno.EBADF
     assert path.is_file()
+    with FileLock(str(path), timeout=0):
+        pass
+
+
+def test_interrupt_after_the_hold_is_registered_releases_the_lock(tmp_path, monkeypatch):
+    binding = _binding(tmp_path / PROJECT_ID)
+    path = _layout(binding.store_path).control_lock
+    original, locks = control._new_native_lock, []
+
+    def interrupted_lock(target: Path, timeout: float):
+        lock = original(target, timeout)
+        acquire = lock.acquire
+
+        def interrupted() -> None:
+            acquire()
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(lock, "acquire", interrupted)
+        locks.append(lock)
+        return lock
+
+    monkeypatch.setattr(control, "_new_native_lock", interrupted_lock)
+    with pytest.raises(KeyboardInterrupt), _locked(binding, timeout=0):
+        pytest.fail("Interrupted acquisition admitted control reads")
+    # The reference in ``locks`` keeps garbage collection from releasing the hold.
+    (lock,) = locks
+    assert not lock.is_locked
     with FileLock(str(path), timeout=0):
         pass
 
@@ -438,6 +468,8 @@ def test_flock_eacces_is_contention(tmp_path, monkeypatch):
 
 
 class _AcquireFailure:
+    is_locked = False
+
     def acquire(self) -> None:
         raise OSError("acquire failed")
 
