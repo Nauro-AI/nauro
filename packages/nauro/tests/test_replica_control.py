@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -10,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from filelock import FileLock, SoftFileLock, Timeout
+from filelock import FileLock, SoftFileLock, Timeout, UnixFileLock
 
 from nauro.store import replica_control as control
 from nauro.store.generation_authority import (
@@ -380,6 +381,60 @@ def test_waiter_and_contender_share_the_stable_lock_inode(tmp_path: Path) -> Non
         done.set()
         thread.join(5)
     assert not thread.is_alive()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix lock construction")
+def test_unix_lock_is_stock_and_preserves_its_file(tmp_path: Path) -> None:
+    path = tmp_path / "control.lock"
+    lock = control._new_native_lock(path, 0)
+    assert type(lock) is UnixFileLock
+    assert (lock.preserve_lock_file, lock.fallback_to_soft) == (True, False)
+    with lock:
+        held = path.stat()
+    released = path.lstat()
+    assert stat.S_ISREG(released.st_mode)
+    assert (released.st_size, released.st_nlink) == (0, 1)
+    assert (released.st_dev, released.st_ino) == (held.st_dev, held.st_ino)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fcntl fault injection")
+def test_interrupted_acquisition_releases_the_lock_and_its_descriptors(tmp_path, monkeypatch):
+    import fcntl
+
+    binding = _binding(tmp_path / PROJECT_ID)
+    path = _layout(binding.store_path).control_lock
+    flock = fcntl.flock
+
+    def interrupted(descriptor: int, operation: int) -> None:
+        flock(descriptor, operation)
+        if operation & fcntl.LOCK_EX:
+            raise KeyboardInterrupt
+
+    before = set(os.listdir("/dev/fd"))
+    with monkeypatch.context() as patched:
+        patched.setattr(fcntl, "flock", interrupted)
+        with pytest.raises(KeyboardInterrupt), _locked(binding, timeout=0):
+            pytest.fail("Interrupted acquisition admitted control reads")
+    assert set(os.listdir("/dev/fd")) == before
+    assert path.is_file()
+    with FileLock(str(path), timeout=0):
+        pass
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fcntl fault injection")
+def test_flock_eacces_is_contention(tmp_path, monkeypatch):
+    import fcntl
+
+    binding = _binding(tmp_path / PROJECT_ID)
+
+    def denied(descriptor: int, operation: int) -> None:
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(fcntl, "flock", denied)
+        _assert_error(binding, ReplicaControlBusyError, timeout=0)
+    with _locked(binding, timeout=0) as snapshot:
+        assert snapshot.authority == FlatProjectAuthority(binding)
 
 
 class _AcquireFailure:
