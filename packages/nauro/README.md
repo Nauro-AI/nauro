@@ -25,7 +25,7 @@ uv tool install nauro
 
 No `uv`? Install it with `curl -LsSf https://astral.sh/uv/install.sh | sh` (macOS/Linux) or the [PowerShell line](https://docs.astral.sh/uv/getting-started/installation/) on Windows. Already on Python 3.11+? `pipx install nauro` (or `pip install nauro`) works too.
 
-nauro 1.23.5 was the last release that supports Python 3.10. To stay on 3.10, run `python -m pip install "nauro==1.23.5"` in a Python 3.10 virtual environment.
+nauro 1.23.5 is the last release that supports Python 3.10. To stay on 3.10, run `python -m pip install "nauro==1.23.5"` in a Python 3.10 virtual environment.
 
 Run `nauro --help` to find the bundled `AGENTS.md` guide to using the CLI and MCP tools. It works offline and is separate from each repository's project instructions.
 
