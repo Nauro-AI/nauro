@@ -474,7 +474,8 @@ def _extract_bullet_status(body: str) -> str:
     lines = body.splitlines()
     title_index = None
     for index, line in enumerate(lines):
-        if line.startswith(("```", "~~~")):
+        stripped = line.lstrip(" ")
+        if len(line) - len(stripped) <= 3 and stripped.startswith(("```", "~~~")):
             return ""
         if line.startswith("#") and (len(line) == 1 or line[1].isspace()):
             title_index = index

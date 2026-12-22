@@ -1960,12 +1960,20 @@ def test_import_madr_front_matter_and_bullet_statuses(scaffolded_store: Path, tm
             "deprecated",
         ),
         (
-            "# Context bullet ignored\n\n### Context\n\n- Status: rejected\n\n## Decision\n\nYes.\n",
+            "# Context bullet ignored\n\n### Context\n\n"
+            "- Status: rejected\n\n## Decision\n\nYes.\n",
             1,
             None,
         ),
         (
-            "```md\n# Fake title\n\n- Status: rejected\n```\n\n# Real title\n\n## Decision\n\nYes.\n",
+            "```md\n# Fake title\n\n- Status: rejected\n```\n\n"
+            "# Real title\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "  ```md\n# Example decision\n\n- Status: rejected\n  ```\n\n"
+            "# Use PostgreSQL\n\n## Decision\n\nUse PostgreSQL.\n",
             1,
             None,
         ),
@@ -1975,27 +1983,44 @@ def test_import_madr_front_matter_and_bullet_statuses(scaffolded_store: Path, tm
             None,
         ),
         (
-            "---\nstatus: rejected\n---\n\n# Section wins h2\n\n## Status\n\nAccepted\n\n## Decision\n\nYes.\n",
+            "---\nstatus: rejected\n---\n\n# Section wins h2\n\n"
+            "## Status\n\nAccepted\n\n## Decision\n\nYes.\n",
             1,
             None,
         ),
         (
-            "---\nstatus: rejected\n---\n\n# Section wins h3\n\n### Status\n\nAccepted\n\n## Decision\n\nYes.\n",
+            "---\nstatus: rejected\n---\n\n# Section wins h3\n\n"
+            "### Status\n\nAccepted\n\n## Decision\n\nYes.\n",
             1,
             None,
         ),
         (
-            "---\nstatus:\n---\n\n# Empty fm falls through\n\n- Status: rejected\n\n## Decision\n\nNo.\n",
+            "---\nstatus: rejected\n---\n\n# Fm beats bullet skip\n\n"
+            "- Status: accepted\n\n## Decision\n\nNo.\n",
             0,
             "rejected",
         ),
         (
-            "---\nstatus: # optional\n---\n\n# Comment fm falls through\n\n- Status: rejected\n\n## Decision\n\nNo.\n",
+            "---\nstatus: accepted\n---\n\n# Fm beats bullet import\n\n"
+            "- Status: rejected\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus:\n---\n\n# Empty fm falls through\n\n"
+            "- Status: rejected\n\n## Decision\n\nNo.\n",
             0,
             "rejected",
         ),
         (
-            '---\nstatus: " " # optional\n---\n\n# Blank quoted fm falls through\n\n* Status: superseded\n\n## Decision\n\nNo.\n',
+            "---\nstatus: # optional\n---\n\n# Comment fm falls through\n\n"
+            "- Status: rejected\n\n## Decision\n\nNo.\n",
+            0,
+            "rejected",
+        ),
+        (
+            '---\nstatus: " " # optional\n---\n\n# Blank quoted fm falls through\n\n'
+            "* Status: superseded\n\n## Decision\n\nNo.\n",
             0,
             "superseded",
         ),
@@ -2020,3 +2045,35 @@ def test_import_madr_status_precedence_and_edge_cases(
     else:
         assert counts["skipped"] == 1
         assert counts["_skipped_reasons"] == [f"0001-edge.md: status is {expected_reason}"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "---\nstatus: accepted\n---\n\n# Use PostgreSQL\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+        "# Use PostgreSQL\n\n* Status: accepted\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+    ],
+)
+def test_import_madr_bytes_unchanged(scaffolded_store: Path, tmp_path: Path, content: str):
+    adr_dir = tmp_path / "madr_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-use-postgresql.md").write_text(content, encoding="utf-8")
+
+    module = sys.modules["nauro_core.operations.propose_decision"]
+    with patch.object(module, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2025, 1, 2, tzinfo=timezone.utc)
+        counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {"imported": 1, "skipped": 0, "_skipped_reasons": []}
+    expected = (
+        "---\ndate: 2025-01-02\nversion: 1\n"
+        "status: active\nconfidence: medium\n"
+        "decision_type: null\nreversibility: null\nsource: null\n"
+        "files_affected: []\nsupersedes: null\n"
+        "superseded_by: null\n---\n\n# 002 — Use PostgreSQL\n\n"
+        "## Decision\n\nNeed JSON.\n\nUse PostgreSQL.\n"
+    )
+    actual = (scaffolded_store / "decisions" / "002-use-postgresql.md").read_bytes()
+    assert actual == expected.replace("\n", os.linesep).encode("utf-8")
