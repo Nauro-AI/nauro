@@ -1244,6 +1244,107 @@ def test_import_adr_replaced_note_stays_above_the_ignored_files_list(tmp_path: P
     assert lines.index("    - README.md") > replaced
 
 
+def test_import_adr_warns_on_unclosed_code_fence(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-install-tools.md").write_bytes(
+        b"# Install tools with make\n\n## Decision\n\nRun:\n\n"
+        b"```sh\n## install the tools\nmake tools\n```\n\nNever install them by hand.\n"
+    )
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    note = (
+        "    - 0001-install-tools.md: Context or Decision ends inside a code block, "
+        "text may be missing"
+    )
+    assert note in lines
+    assert lines.index(note) > lines.index("  1 ADR(s) imported")
+    assert lines.index(note) < lines.index("  0 ADR(s) skipped")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "## Decision\n\n~~~sh\n## comment\nmake\n~~~\n",
+        "## Context\n\n```sh\n## cut here\n```\n\n## Decision\n\n```sh\nok\n```\n",
+        "## Context and Problem Statement\n\n```sh\n## cut here\n```\n\n"
+        "## Decision Outcome\n\nUse make.\n",
+        "## Decision\r\n\r\n```sh\r\n## crlf comment\r\nmake\r\n```\r\n",
+        "## Decision\n\n```sh\nnever closed\n",
+    ],
+)
+def test_import_adr_unclosed_fence_variants(tmp_path: Path, monkeypatch, body: str):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-var.md").write_bytes(f"# Variant\n\n{body}".encode())
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    assert "Context or Decision ends inside a code block, text may be missing" in result.output
+
+
+def test_import_adr_closed_and_skipped_fences_stay_quiet(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-nested.md").write_text(
+        "# Nested fence\n\n## Decision\n\n````md\n```\ninner\n````\n",
+        encoding="utf-8",
+    )
+    first = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert first.exit_code == 0, first.output
+    assert "ends inside a code block" not in first.output
+
+    # Re-importing a skipped ADR with an unclosed fence prints no warning.
+    (adr_dir / "0001-nested.md").write_text(
+        "# Nested fence\n\n## Decision\n\n```sh\n## cut\n```\n",
+        encoding="utf-8",
+    )
+    second = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert second.exit_code == 0, second.output
+    assert "ends inside a code block" not in second.output
+
+
+def test_import_adr_unclosed_fence_and_invalid_utf8_both_reported(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-both.md").write_bytes(
+        b"# Caf\xe9 setup\n\n## Decision\n\n```sh\n## cut\n```\n"
+    )
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    assert "0001-both.md: not valid UTF-8, some characters were replaced" in result.output
+    assert (
+        "0001-both.md: Context or Decision ends inside a code block, text may be missing"
+        in result.output
+    )
+
+
+def test_import_adr_unclosed_fence_stored_bytes_unchanged(scaffolded_store: Path, tmp_path: Path):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-install-tools.md").write_bytes(
+        b"# Install tools with make\n\n## Decision\n\nRun:\n\n"
+        b"```sh\n## install the tools\nmake tools\n```\n\nNever install them by hand.\n"
+    )
+    module = sys.modules["nauro_core.operations.propose_decision"]
+    with patch.object(module, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2025, 1, 2, tzinfo=timezone.utc)
+        counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 1
+    assert counts["_unclosed_fence_files"] == ["0001-install-tools.md"]
+    expected = (
+        "---\ndate: 2025-01-02\nversion: 1\n"
+        "status: active\nconfidence: medium\n"
+        "decision_type: null\nreversibility: null\nsource: null\n"
+        "files_affected: []\nsupersedes: null\n"
+        "superseded_by: null\n---\n\n# 002 — Install tools with make\n\n"
+        "## Decision\n\nRun:\n\n```sh\n"
+    )
+    actual = (scaffolded_store / "decisions" / "002-install-tools-with-make.md").read_bytes()
+    assert actual == expected.replace("\n", os.linesep).encode("utf-8")
+
+
 def test_import_adr_utf16_is_skipped_with_encoding_reason(tmp_path: Path, monkeypatch):
     """A UTF-16 ADR has a title the reader cannot see; the reason names the encoding."""
     adr_dir = tmp_path / "adr"
