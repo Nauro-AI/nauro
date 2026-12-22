@@ -39,9 +39,9 @@ setup_app = typer.Typer(help="Configure tool integrations.", no_args_is_help=Tru
 CHECK_HINT_LINE = 'Try it now from this shell: nauro check-decision "<approach>"'
 
 
-def _echo_outcomes(outcomes: list[ArtifactOutcome]) -> None:
+def _echo_outcomes(outcomes: list[ArtifactOutcome], *, remove: bool = False) -> None:
     """Echo every outcome, then exit 1 when any write did not land."""
-    if echo_outcomes(outcomes):
+    if echo_outcomes(outcomes, remove=remove):
         raise typer.Exit(code=1)
 
 
@@ -59,12 +59,12 @@ def _echo_report(
             header = f"Nothing to remove {target}:"
         else:
             header = f"Removed Nauro {target}:"
-    elif any(is_failure(outcome) for outcome in outcomes):
+    elif any(is_failure(outcome, remove=remove) for outcome in outcomes):
         header = f"Nauro setup {target} did not complete:"
     else:
         header = f"Configured Nauro {target}:"
     typer.echo(f"{header}\n")
-    _echo_outcomes(outcomes)
+    _echo_outcomes(outcomes, remove=remove)
 
 
 @setup_app.command(name="claude-code")
@@ -108,7 +108,7 @@ def claude_code(
     if not remove:
         typer.echo(
             "\nNext: start a Claude Code session in one of the repos."
-            " The MCP server will start automatically."
+            ("" if _mcp_refused(outcomes) else " The MCP server will start automatically.")
         )
         if with_hooks:
             typer.echo(f"\n{HOOKS_NOTICE}")
@@ -178,7 +178,7 @@ def codex(
     ),
 ) -> None:
     """Configure Codex CLI to use Nauro (~/.codex/config.toml or $CODEX_HOME/config.toml)."""
-    _echo_outcomes(codex_surfaces(remove=remove, with_hooks=with_hooks))
+    _echo_outcomes(codex_surfaces(remove=remove, with_hooks=with_hooks), remove=remove)
 
     if not remove:
         override = codex_home_override()
@@ -274,3 +274,16 @@ def all_(
     if not remove:
         typer.echo(f"\n{ALL_RESTART_NOTICE}")
         typer.echo(f"\n{CHECK_HINT_LINE}")
+
+def _mcp_refused(outcomes: list[ArtifactOutcome]) -> bool:
+    return any(
+        getattr(outcome, "label", "") == ".mcp.json"
+        and outcome.kind.name in {"REFUSED_SYMLINK", "REFUSED_TRACKED"}
+        for outcome in outcomes
+    )
+
+
+
+
+
+
