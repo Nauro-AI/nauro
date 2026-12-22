@@ -1691,6 +1691,9 @@ def _render_body_markdown(body: str) -> str:
     para: list[str] = []
     items: list[str] = []
     list_tag = "ul"
+    # Indentation of the most recent list item's marker. A following line
+    # indented further than this is a wrapped continuation of that item.
+    item_indent = 0
     skipped_h1 = False
 
     def flush_para() -> None:
@@ -1734,7 +1737,18 @@ def _render_body_markdown(body: str) -> str:
             if items and tag != list_tag:
                 flush_list()
             list_tag = tag
+            item_indent = len(raw) - len(raw.lstrip())
             items.append((ordered or bullet).group(1).strip())
+            continue
+
+        # A line directly following a list item, indented further than the
+        # item's marker, is that item wrapped onto a second line. Join it
+        # with a space, as wrapped paragraph lines are joined. Headings and
+        # new items are handled above; blank and unindented lines fall
+        # through to the paragraph case, as before. The item text is
+        # escaped when the list is flushed, so it is appended raw here.
+        if items and len(raw) - len(raw.lstrip()) > item_indent:
+            items[-1] = f"{items[-1]} {stripped}" if items[-1] else stripped
             continue
 
         flush_list()
