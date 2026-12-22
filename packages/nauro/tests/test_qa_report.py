@@ -263,11 +263,22 @@ def test_invalid_records_are_rejected(tmp_path: Path, document: object, expected
             "duplicate JSON key 'id'",
             id="nested-duplicate-key",
         ),
-        pytest.param("[" * 100_000, "nesting too large", id="deep-nesting"),
     ],
 )
 def test_malformed_json_is_rejected(tmp_path: Path, text: str, expected: str) -> None:
     _assert_rejected(_run(_write(tmp_path, text)), expected)
+
+
+@pytest.mark.parametrize(
+    ("closing", "error_when_parsed"),
+    [("", "not valid JSON"), ("]" * 100_000, "'top level'")],
+    ids=["unclosed", "closed"],
+)
+def test_deep_nesting_is_rejected(tmp_path: Path, closing: str, error_when_parsed: str) -> None:
+    """The nesting Python can parse depends on its version and the platform's stack size."""
+    result = _run(_write(tmp_path, "[" * 100_000 + closing))
+    too_deep = "nesting too large" in result.stderr
+    _assert_rejected(result, "nesting too large" if too_deep else error_when_parsed)
 
 
 def test_invalid_utf8_is_rejected(tmp_path: Path) -> None:
