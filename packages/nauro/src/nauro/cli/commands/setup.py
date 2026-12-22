@@ -107,7 +107,7 @@ def claude_code(
 
     if not remove:
         typer.echo(
-            "\nNext: start a Claude Code session in one of the repos."
+            "\nNext: start a Claude Code session in one of the repos." +
             (""
             if _mcp_refused(outcomes)
             else " The MCP server will start automatically."
