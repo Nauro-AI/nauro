@@ -108,7 +108,10 @@ def claude_code(
     if not remove:
         typer.echo(
             "\nNext: start a Claude Code session in one of the repos."
-            ("" if _mcp_refused(outcomes) else " The MCP server will start automatically.")
+            (""
+            if _mcp_refused(outcomes)
+            else " The MCP server will start automatically."
+        )
         )
         if with_hooks:
             typer.echo(f"\n{HOOKS_NOTICE}")
@@ -178,7 +181,9 @@ def codex(
     ),
 ) -> None:
     """Configure Codex CLI to use Nauro (~/.codex/config.toml or $CODEX_HOME/config.toml)."""
-    _echo_outcomes(codex_surfaces(remove=remove, with_hooks=with_hooks), remove=remove)
+    _echo_outcomes(
+        codex_surfaces(remove=remove, with_hooks=with_hooks), remove=remove
+    )
 
     if not remove:
         override = codex_home_override()
@@ -274,6 +279,7 @@ def all_(
     if not remove:
         typer.echo(f"\n{ALL_RESTART_NOTICE}")
         typer.echo(f"\n{CHECK_HINT_LINE}")
+
 
 def _mcp_refused(outcomes: list[ArtifactOutcome]) -> bool:
     return any(
