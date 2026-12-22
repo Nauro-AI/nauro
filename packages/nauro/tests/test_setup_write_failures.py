@@ -244,3 +244,167 @@ def test_a_claude_md_bridge_that_cannot_be_written_fails_setup(tmp_path: Path, m
 
     assert result.exit_code == 1, result.output
     assert f"{repo}: CLAUDE.md bridge error - CLAUDE.md is not a regular file" in result.output
+
+
+def _registered(tmp_path: Path, monkeypatch) -> Path:
+    repo = _repo(tmp_path)
+    _pid, store = register_project_v2("proj", [repo])
+    scaffold_project_store("proj", store)
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(repo)
+    return repo
+
+
+def _write(path: Path, content: str | bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding="utf-8")
+
+
+def test_setup_claude_code_fails_on_unreadable_mcp(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    for content in ("{bad", "[]", '{"mcpServers": []}'):
+        _write(repo / ".mcp.json", content)
+        result = runner.invoke(app, ["setup", "claude-code"])
+        assert result.exit_code == 1, result.output
+        assert "did not complete" in result.output
+        assert "Next:" not in result.output
+        assert (repo / ".mcp.json").read_text(encoding="utf-8") == content
+
+
+def test_setup_claude_code_fails_on_unreadable_hooks(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    settings = repo / ".claude" / "settings.local.json"
+    for content in ("{bad", "[]", '{"hooks": []}', '{"hooks": {"Stop": {}}}'):
+        _write(settings, content)
+        result = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
+        assert result.exit_code == 1, result.output
+        assert "Next:" not in result.output
+        assert settings.read_text(encoding="utf-8") == content
+
+
+def test_setup_cursor_fails_on_unreadable_global_and_project_mcp(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    global_mcp = tmp_path / "home" / ".cursor" / "mcp.json"
+    _write(global_mcp, "{bad")
+    result = runner.invoke(app, ["setup", "cursor"])
+    assert result.exit_code == 1, result.output
+    assert "did not complete" in result.output
+    _write(global_mcp, "{}")
+    _write(repo / ".cursor" / "mcp.json", "{bad")
+    result = runner.invoke(app, ["setup", "cursor"])
+    assert result.exit_code == 1, result.output
+    assert "did not complete" in result.output
+
+
+def test_setup_codex_fails_on_unreadable_config(tmp_path: Path, monkeypatch):
+    _registered(tmp_path, monkeypatch)
+    config = tmp_path / "home" / ".codex" / "config.toml"
+    for content in (b"[bad", b"\xff", b'mcp_servers = "wrong"\n'):
+        _write(config, content)
+        result = runner.invoke(app, ["setup", "codex"])
+        assert result.exit_code == 1, result.output
+        assert "Next:" not in result.output
+        assert config.read_bytes() == content
+
+
+def test_setup_codex_fails_on_unreadable_hooks(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    hooks = repo / ".codex" / "hooks.json"
+    for content in ("{bad", '{"hooks": []}'):
+        _write(hooks, content)
+        result = runner.invoke(app, ["setup", "codex", "--with-hooks"])
+        assert result.exit_code == 1, result.output
+        assert hooks.read_text(encoding="utf-8") == content
+
+
+def test_setup_all_still_wires_codex_when_claude_mcp_unreadable(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    _write(repo / ".mcp.json", "{bad")
+    result = runner.invoke(app, ["setup"])
+    assert result.exit_code == 1, result.output
+    config = tmp_path / "home" / ".codex" / "config.toml"
+    assert "nauro" in config.read_text(encoding="utf-8")
+
+
+def test_remove_tolerates_unreadable_configs(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    _write(repo / ".mcp.json", "{bad")
+    assert runner.invoke(app, ["setup", "claude-code", "--remove"]).exit_code == 0
+    _write(repo / ".codex" / "hooks.json", "{bad")
+    result = runner.invoke(app, ["setup", "codex", "--with-hooks", "--remove"])
+    assert result.exit_code == 0, result.output
+
+
+def test_remove_still_fails_on_write_failure(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    (repo / ".mcp.json").mkdir()
+    result = runner.invoke(app, ["setup", "claude-code", "--remove"])
+    assert result.exit_code == 1, result.output
+
+
+def test_adopt_fails_on_unreadable_mcp_with_print_prompt_hint(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    repo = tmp_path / "myrepo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    _write(repo / ".mcp.json", "{bad")
+    result = runner.invoke(app, ["adopt", "--name", "alpha"])
+    assert result.exit_code == 1, result.output
+    assert "print-prompt" in result.output
+    assert "Next:" not in result.output
+    assert (repo / ".mcp.json").read_text(encoding="utf-8") == "{bad"
+
+
+def test_adopt_with_skills_fails_on_unreadable_codex_config(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    repo = tmp_path / "myrepo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    assert runner.invoke(app, ["adopt", "--name", "alpha"]).exit_code == 0
+    _write(tmp_path / ".codex" / "config.toml", "[bad")
+    result = runner.invoke(app, ["adopt", "--with-skills"])
+    assert result.exit_code == 1, result.output
+    assert "print-prompt" not in result.output
+    assert (repo / ".nauro" / "config.json").exists()
+
+
+def test_unadopt_tolerates_unreadable_codex_config(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    repo = tmp_path / "myrepo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    assert runner.invoke(app, ["adopt", "--name", "alpha"]).exit_code == 0
+    _write(tmp_path / ".codex" / "config.toml", "[bad")
+    result = runner.invoke(app, ["adopt", "--remove"])
+    assert result.exit_code == 0, result.output
+    assert not (repo / ".nauro" / "config.json").exists()
+
+
+def test_claude_next_omits_auto_start_when_mcp_refused(tmp_path: Path, monkeypatch):
+    repo = _registered(tmp_path, monkeypatch)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    _write(repo / ".mcp.json", "{}")
+    subprocess.run(["git", "add", ".mcp.json"], cwd=repo, check=True)
+    result = runner.invoke(app, ["setup", "claude-code"])
+    assert result.exit_code == 0, result.output
+    assert "Next:" in result.output
+    assert "will start automatically" not in result.output
+    (repo / ".mcp.json").unlink()
+    target = tmp_path / "elsewhere.json"
+    target.write_text("{}", encoding="utf-8")
+    (repo / ".mcp.json").symlink_to(target)
+    result = runner.invoke(app, ["setup", "claude-code"])
+    assert result.exit_code == 0, result.output
+    assert "Next:" in result.output
+    assert "will start automatically" not in result.output
