@@ -325,7 +325,7 @@ def test_setup_codex_fails_on_unreadable_hooks(tmp_path: Path, monkeypatch):
 def test_setup_all_still_wires_codex_when_claude_mcp_unreadable(tmp_path: Path, monkeypatch):
     repo = _registered(tmp_path, monkeypatch)
     _write(repo / ".mcp.json", "{bad")
-    result = runner.invoke(app, ["setup"])
+    result = runner.invoke(app, ["setup", "all"])
     assert result.exit_code == 1, result.output
     config = tmp_path / "home" / ".codex" / "config.toml"
     assert "nauro" in config.read_text(encoding="utf-8")
