@@ -341,11 +341,11 @@ _NOTHING_TO_REMOVE_KINDS: frozenset[Enum] = frozenset(
 )
 
 
-def is_failure(outcome: ArtifactOutcome) -> bool:
+def is_failure(outcome: ArtifactOutcome, *, remove: bool = False) -> bool:
     """Whether ``outcome`` reports a write that did not land."""
     if isinstance(outcome, RawLine | CursorSkippedOutcome):
         return False
-    return outcome.kind in _FAILED_KINDS
+    return outcome.kind in _FAILED_KINDS or (not remove and outcome.kind in _UNREADABLE_KINDS)
 
 
 _GITIGNORE_REMOVED_KINDS: frozenset[GitIgnoreKind] = frozenset(
@@ -365,3 +365,21 @@ def is_nothing_to_remove(outcome: ArtifactOutcome) -> bool:
     if gitignore is not None and gitignore.kind in _GITIGNORE_REMOVED_KINDS:
         return False
     return outcome.kind in _NOTHING_TO_REMOVE_KINDS
+
+
+_UNREADABLE_KINDS: frozenset[Enum] = frozenset(
+    {
+        JsonMcpKind.PARSE_ERROR,
+        JsonMcpKind.NOT_JSON_OBJECT,
+        JsonMcpKind.MCPSERVERS_NOT_OBJECT,
+        ClaudeHookKind.PARSE_ERROR,
+        ClaudeHookKind.NOT_JSON_OBJECT,
+        ClaudeHookKind.HOOKS_NOT_OBJECT,
+        ClaudeHookKind.EVENT_NOT_ARRAY,
+        CodexConfigKind.PARSE_ERROR_UTF8,
+        CodexConfigKind.PARSE_ERROR_TOML,
+        CodexConfigKind.MCPSERVERS_NOT_TABLE,
+        CodexHookKind.PARSE_ERROR,
+        CodexHookKind.CONFIG_ERROR,
+    }
+)
