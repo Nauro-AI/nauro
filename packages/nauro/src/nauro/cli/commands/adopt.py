@@ -602,7 +602,7 @@ def adopt(
             force_overwrite=force_overwrite,
             with_skills=with_skills,
         )
-        failed = echo_outcomes(outcomes)
+        failed = echo_outcomes(outcomes, remove=True)
 
         echo_install_notices(with_skills, with_subagents)
 
