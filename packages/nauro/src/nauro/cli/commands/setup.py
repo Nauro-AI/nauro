@@ -63,10 +63,40 @@ def _echo_report(
         header = f"Nauro setup {target} did not complete:"
     else:
         header = f"Configured Nauro {target}:"
-    suffix = " The MCP server will start automatically."
+    typer.echo(header)
+    _echo_outcomes(outcomes, remove=remove)
+
+
+@setup_app.command("claude-code")
+def claude_code(
+    project: str | None = typer.Option(None, "--project", "-p", help="Project name or id."),
+    remove: bool = typer.Option(False, "--remove", help="Remove the MCP entry."),
+    with_hooks: bool = typer.Option(
+        False, "--with-hooks", help="Also install the Claude Code prompt hook."
+    ),
+    with_skills: bool = WITH_SKILLS_OPTION,
+    with_subagents: bool = WITH_SUBAGENTS_OPTION,
+    force_overwrite: bool = FORCE_OVERWRITE_OPTION,
+) -> None:
+    """Register the Nauro MCP server in each of the project's repos."""
+    pid, _name, repos = resolve_target_project(project)
+    outcomes = claude_code_surfaces(
+        repos,
+        remove=remove,
+        current_project_key=pid,
+        with_hooks=with_hooks,
+        with_skills=with_skills,
+        with_subagents=with_subagents,
+        force_overwrite=force_overwrite,
+    )
+    echo_install_notices(outcomes)
+    _echo_report(outcomes, f" for project '{_name}'", remove=remove)
+    if not remove:
+        suffix = " The MCP server will start automatically."
         if _mcp_refused(outcomes):
             suffix = ""
         typer.echo(f"\nNext: start a Claude Code session in one of the repos.{suffix}")
+        typer.echo(CHECK_HINT_LINE)
         if with_hooks:
             typer.echo(f"\n{HOOKS_NOTICE}")
         typer.echo(f"\n{CHECK_HINT_LINE}")
