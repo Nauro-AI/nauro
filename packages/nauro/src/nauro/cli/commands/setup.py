@@ -63,56 +63,10 @@ def _echo_report(
         header = f"Nauro setup {target} did not complete:"
     else:
         header = f"Configured Nauro {target}:"
-    typer.echo(f"{header}\n")
-    _echo_outcomes(outcomes, remove=remove)
-
-
-@setup_app.command(name="claude-code")
-def claude_code(
-    project: str | None = typer.Option(
-        None, "--project", help="Project name (default: resolve from cwd)."
-    ),
-    remove: bool = typer.Option(
-        False, "--remove", help="Remove Nauro integration instead of adding it."
-    ),
-    with_hooks: bool = typer.Option(
-        False,
-        "--with-hooks",
-        help=(
-            "Wire Nauro's advisory UserPromptSubmit hook into each repo's "
-            "machine-local .claude/settings.local.json. The hook surfaces "
-            "related decisions as context each turn and never blocks."
-        ),
-    ),
-) -> None:
-    """Configure Claude Code to use Nauro during sessions."""
-    project_name, _store_path = resolve_target_project(project)
-    entry = _resolve_project_entry(project_name, _store_path.name)
-    project_repos = [Path(rp) for rp in entry["repo_paths"]]
-
-    outcomes = claude_code_surfaces(
-        project_repos,
-        remove=remove,
-        with_hooks=with_hooks,
-        store_name=_store_path.name,
-        store_path=_store_path,
-        warn=lambda msg: typer.echo(msg, err=True),
-    )
-    _echo_report(
-        outcomes,
-        f"for project '{project_name}'",
-        remove=remove,
-        report_noop_removal=True,
-    )
-
-    if not remove:
-        typer.echo(
-            "\nNext: start a Claude Code session in one of the repos." +
-            (""
-            if _mcp_refused(outcomes)
-            else " The MCP server will start automatically."
-        )
-        )
+    suffix = " The MCP server will start automatically."
+        if _mcp_refused(outcomes):
+            suffix = ""
+        typer.echo(f"\nNext: start a Claude Code session in one of the repos.{suffix}")
         if with_hooks:
             typer.echo(f"\n{HOOKS_NOTICE}")
         typer.echo(f"\n{CHECK_HINT_LINE}")
