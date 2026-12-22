@@ -181,9 +181,7 @@ def codex(
     ),
 ) -> None:
     """Configure Codex CLI to use Nauro (~/.codex/config.toml or $CODEX_HOME/config.toml)."""
-    _echo_outcomes(
-        codex_surfaces(remove=remove, with_hooks=with_hooks), remove=remove
-    )
+    _echo_outcomes(codex_surfaces(remove=remove, with_hooks=with_hooks), remove=remove)
 
     if not remove:
         override = codex_home_override()
