@@ -764,6 +764,80 @@ def test_bodies_default_on_and_no_include_bodies_redacts(tmp_path, monkeypatch):
     assert "Decision detail</summary>" not in html
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # A wrapped ordered item stays one item in a single list, so the
+        # items after it keep their numbering.
+        (
+            "1. Ship the reader to every client\n"
+            "   before the writer changes.\n"
+            "2. Switch the writer.\n"
+            "3. Drop the old field.",
+            "<ol><li>Ship the reader to every client before the writer "
+            "changes.</li><li>Switch the writer.</li>"
+            "<li>Drop the old field.</li></ol>",
+        ),
+        # The same for a wrapped bullet item, including one that wraps
+        # over three lines.
+        (
+            "- first\n  wrapped\n- second",
+            "<ul><li>first wrapped</li><li>second</li></ul>",
+        ),
+        (
+            "- first\n  wrapped\n  again\n- second",
+            "<ul><li>first wrapped again</li><li>second</li></ul>",
+        ),
+        # Lines that are not continuations render as they did before: an
+        # unindented line, an indented heading and an indented list item
+        # each close or extend the list exactly as today.
+        (
+            "- first\nNext paragraph",
+            "<ul><li>first</li></ul><p>Next paragraph</p>",
+        ),
+        (
+            "- first\n  ## Heading",
+            '<ul><li>first</li></ul><h4 class="body-h2">Heading</h4>',
+        ),
+        (
+            "- first\n  - indented item",
+            "<ul><li>first</li><li>indented item</li></ul>",
+        ),
+        # Indented only as far as the marker is not a continuation.
+        (
+            "  - first\n  Next paragraph",
+            "<ul><li>first</li></ul><p>Next paragraph</p>",
+        ),
+        # Wrapped text is escaped with the rest of the item.
+        (
+            "- first\n  <script>alert(1)</script>",
+            "<ul><li>first &lt;script&gt;alert(1)&lt;/script&gt;</li></ul>",
+        ),
+    ],
+    ids=[
+        "ordered-wrap",
+        "bullet-wrap",
+        "three-line-wrap",
+        "unindented-after-list",
+        "indented-heading",
+        "indented-item",
+        "same-indent-paragraph",
+        "wrapped-script-escaped",
+    ],
+)
+def test_wrapped_list_item_renders_as_one_item(body, expected):
+    """A line indented past a list item's marker belongs to that item.
+
+    The decision detail panel used to treat the second line of a wrapped
+    item as a new paragraph, closing the list and restarting ordered
+    numbering. Headings, new items, blank lines and lines not indented
+    further than the marker keep their existing rendering.
+    """
+    from nauro.graph.html_render import _render_body_markdown
+
+    assert _render_body_markdown(body) == expected
+
+
 # ── Graph view (round 3) ──
 
 
