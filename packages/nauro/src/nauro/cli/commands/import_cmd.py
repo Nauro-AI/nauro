@@ -373,7 +373,7 @@ def _import_adrs(
             skipped_reasons.append(f"{adr_path.name}: {title_skip_reason}")
             continue
 
-        status = (_extract_section(content, "Status") or "").strip().lower()
+        status = _extract_adr_status(content)
         inactive_status = next(
             (
                 canonical
@@ -433,14 +433,79 @@ def _legacy_structured_rejected(content: str) -> list[dict] | None:
     ]
 
 
-def _strip_adr_front_matter(content: str) -> str:
-    """Remove a complete front matter block starting on the first line only."""
+def _split_adr_front_matter(content: str) -> tuple[str, str]:
+    """Split a complete front matter block starting on the first line from the body."""
     lines = content.splitlines(keepends=True)
     if lines and lines[0].rstrip("\r\n") == "---":
         for index, line in enumerate(lines[1:], 1):
             if line.rstrip("\r\n") == "---":
-                return "".join(lines[index + 1 :])
-    return content
+                return "".join(lines[1:index]), "".join(lines[index + 1 :])
+    return "", content
+
+
+def _strip_adr_front_matter(content: str) -> str:
+    """Remove a complete front matter block starting on the first line only."""
+    return _split_adr_front_matter(content)[1]
+
+
+def _extract_front_matter_status(front_matter: str) -> str:
+    """Read an unindented ``status:`` value from front matter without a YAML parser."""
+    for line in front_matter.splitlines():
+        if not line.startswith("status:"):
+            continue
+        raw = line[len("status:") :].strip()
+        if not raw:
+            continue
+        if raw[0] in {'"', "'"}:
+            quote = raw[0]
+            end = raw.find(quote, 1)
+            value = raw[1:end].strip() if end != -1 else ""
+        else:
+            if raw.startswith("#"):
+                continue
+            value = raw
+        if value:
+            return value
+    return ""
+
+
+def _extract_bullet_status(body: str) -> str:
+    """Read a ``* Status:`` or ``- Status:`` bullet directly below the first title heading."""
+    lines = body.splitlines()
+    title_index = None
+    for index, line in enumerate(lines):
+        if line.startswith(("```", "~~~")):
+            return ""
+        if line.startswith("#") and (len(line) == 1 or line[1].isspace()):
+            title_index = index
+            break
+    if title_index is None:
+        return ""
+    for line in lines[title_index + 1 :]:
+        if not line.strip():
+            continue
+        if line.startswith(("* ", "- ")):
+            item = line[2:].strip()
+            if item.lower().startswith("status:"):
+                value = item[len("status:") :].strip()
+                if value:
+                    return value
+            continue
+        break
+    return ""
+
+
+def _extract_adr_status(content: str) -> str:
+    """Return the first non-empty ADR status from section, front matter, or title bullet."""
+    section_status = (_extract_section(content, "Status") or "").strip()
+    if section_status:
+        return section_status.lower()
+    front_matter, body = _split_adr_front_matter(content)
+    fm_status = _extract_front_matter_status(front_matter)
+    if fm_status:
+        return fm_status.lower()
+    bullet_status = _extract_bullet_status(body)
+    return bullet_status.lower()
 
 
 def _extract_adr_title(content: str) -> str | None:
