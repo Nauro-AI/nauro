@@ -92,7 +92,6 @@
 {"path":"packages/nauro/src/nauro/graph/html_render.py","rule":"PERF401","count":1}
 {"path":"packages/nauro/src/nauro/graph/html_render.py","rule":"PERF403","count":1}
 {"path":"packages/nauro/src/nauro/graph/html_render.py","rule":"PLR0912","count":1}
-{"path":"packages/nauro/src/nauro/graph/html_render.py","rule":"RET504","count":1}
 {"path":"packages/nauro/src/nauro/graph/html_render.py","rule":"SIM108","count":1}
 {"path":"packages/nauro/src/nauro/mcp/generation_decision.py","rule":"TRY004","count":1}
 {"path":"packages/nauro/src/nauro/mcp/read_dispatch.py","rule":"PLR0911","count":1}
