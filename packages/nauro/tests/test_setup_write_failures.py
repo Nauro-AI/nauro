@@ -386,7 +386,7 @@ def test_unadopt_tolerates_unreadable_codex_config(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(repo)
     assert runner.invoke(app, ["adopt", "--name", "alpha"]).exit_code == 0
     _write(tmp_path / ".codex" / "config.toml", "[bad")
-    result = runner.invoke(app, ["adopt", "--remove"])
+    result = runner.invoke(app, ["adopt", "--remove", "--yes"])
     assert result.exit_code == 0, result.output
     assert not (repo / ".nauro" / "config.json").exists()
 
