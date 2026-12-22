@@ -357,14 +357,14 @@ def _remove_adoption(repo_root: Path, *, purge_store: bool, assume_yes: bool) ->
         # Shared user wiring stays while other projects still use it.
         typer.echo("\nRemoving Nauro integration across surfaces:")
         outcomes = setup_all_surfaces(
-                [repo_root],
-                remove=True,
-                current_project_key=pid,
-                with_subagents=True,
-                with_skills=True,
-                with_hooks=True,
-                clear_user_scope_override=None if is_last_repo else False,
-            )
+            [repo_root],
+            remove=True,
+            current_project_key=pid,
+            with_subagents=True,
+            with_skills=True,
+            with_hooks=True,
+            clear_user_scope_override=None if is_last_repo else False,
+        )
         failed = echo_outcomes(outcomes, remove=True)
         if failed:
             _exit_writes_failed("nauro adopt --remove")
