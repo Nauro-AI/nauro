@@ -279,7 +279,7 @@ def test_setup_claude_code_fails_on_unreadable_mcp(tmp_path: Path, monkeypatch):
 def test_setup_claude_code_fails_on_unreadable_hooks(tmp_path: Path, monkeypatch):
     repo = _registered(tmp_path, monkeypatch)
     settings = repo / ".claude" / "settings.local.json"
-    for content in ("{bad", "[]", '{"hooks": []}', '{"hooks": {"Stop": {}}}'):
+    for content in ("{bad", "[]", '{"hooks": []}', '{"hooks": {"UserPromptSubmit": {}}}'):
         _write(settings, content)
         result = runner.invoke(app, ["setup", "claude-code", "--with-hooks"])
         assert result.exit_code == 1, result.output
