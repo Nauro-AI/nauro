@@ -20,6 +20,7 @@ from nauro.templates.agents_md import (
     regenerate_agents_md_for_project,
 )
 from nauro.templates.scaffolds import scaffold_project_store
+from tests.conftest import use_user_home
 
 runner = CliRunner()
 
@@ -401,6 +402,37 @@ def test_sync_skips_missing_repo(tmp_path: Path, monkeypatch):
     assert (real_repo / "AGENTS.md").exists()
     assert not (tmp_path / "nonexistent" / "AGENTS.md").exists()
     assert "Warning" in result.output
+
+
+def test_sync_missing_repo_warning_names_registry_in_nauro_home(tmp_path: Path, monkeypatch):
+    from nauro.store.registry import register_project_v2
+
+    real_repo = tmp_path / "real"
+    real_repo.mkdir()
+    _pid, store = register_project_v2("myproj", [real_repo, tmp_path / "nonexistent"])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(real_repo)
+
+    result = runner.invoke(app, ["sync"])
+    assert result.exit_code == 0, result.output
+    assert str(tmp_path / "registry.json") in result.output
+    assert "~/.nauro/registry.json" not in result.output
+
+
+def test_sync_missing_repo_warning_names_registry_in_user_home(tmp_path: Path, monkeypatch):
+    from nauro.store.registry import register_project_v2
+
+    home = use_user_home(monkeypatch, tmp_path / "user")
+    real_repo = tmp_path / "real"
+    real_repo.mkdir()
+    _pid, store = register_project_v2("myproj", [real_repo, tmp_path / "nonexistent"])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(real_repo)
+
+    result = runner.invoke(app, ["sync"])
+    assert result.exit_code == 0, result.output
+    assert str(home / ".nauro" / "registry.json") in result.output
+    assert "~/.nauro/registry.json" not in result.output
 
 
 def test_sync_preserves_manual_section(tmp_path: Path, monkeypatch):

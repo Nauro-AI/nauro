@@ -33,6 +33,7 @@ from nauro.constants import (
     REPO_CONFIG_MODE_CLOUD,
     REPO_CONFIG_MODE_LOCAL,
 )
+from nauro.store.home import registry_file
 from nauro.store.registry import (
     add_repo_v2,
     find_projects_by_name_v2,
@@ -352,7 +353,7 @@ def init(
             if len(existing) > 1:
                 typer.echo(
                     f"Multiple projects named '{name}' exist. "
-                    "Disambiguate manually in ~/.nauro/registry.json.",
+                    f"Disambiguate manually in {registry_file()}.",
                     err=True,
                 )
                 raise typer.Exit(code=1)

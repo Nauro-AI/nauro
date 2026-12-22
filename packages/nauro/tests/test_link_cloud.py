@@ -375,3 +375,18 @@ def test_link_cloud_lock_contention_keeps_rekey(tmp_path, monkeypatch):
     new_entry = registry.get_project_v2(CLOUD_PID)
     assert new_entry is not None
     assert new_entry["mode"] == "cloud"
+
+
+def test_link_cloud_missing_registry_entry_names_registry_in_nauro_home(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_result = runner.invoke(app, ["init", "linkproj"])
+    assert init_result.exit_code == 0, init_result.output
+
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    monkeypatch.setenv("NAURO_HOME", str(empty_home))
+
+    result = runner.invoke(app, ["link", "--cloud"])
+    assert result.exit_code == 1, result.output
+    assert str(empty_home / "registry.json") in result.output
+    assert "~/.nauro/registry.json" not in result.output
