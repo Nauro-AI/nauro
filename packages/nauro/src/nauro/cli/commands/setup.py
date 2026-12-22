@@ -278,7 +278,7 @@ def all_(
 def _mcp_refused(outcomes: list[ArtifactOutcome]) -> bool:
     return any(
         getattr(outcome, "label", "") == ".mcp.json"
-        and outcome.kind.name in {"REFUSED_SYMLINK", "REFUSED_TRACKED"}
+        and getattr(getattr(outcome, "kind", None), "name", "") in {"REFUSED_SYMLINK", "REFUSED_TRACKED"}
         for outcome in outcomes
     )
 
