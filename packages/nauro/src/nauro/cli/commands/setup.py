@@ -285,5 +285,3 @@ def _mcp_refused(outcomes: list[ArtifactOutcome]) -> bool:
 
 
 
-
-
