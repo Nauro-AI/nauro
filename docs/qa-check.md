@@ -128,16 +128,21 @@ After any status but 0, treat `report.json` as invalid even if it has content. T
 "$NAURO/.venv/bin/python" "$NAURO/scripts/qa_review.py" report.json repeated-line
 ```
 
-`repeated-line` is a regression: `uniq` exits 0 but drops the repeated line. `no-repeats` is preserved.
+Before the run, the prediction is that `uniq` will drop the repeated line and `cat` will not. The report then records `repeated-line` as a regression: `uniq` exited 0 and wrote 8 bytes, which first differ from the expected bytes at byte 4. It records `no-repeats` as preserved. That fits the prediction, but the report does not hold the actual output, and other output of 8 bytes would give the same evidence. On its own it shows a mismatch, not a dropped line.
 
 Compare `CHECK.json` with the report, then keep both with your reasons, the label mapping and the command. The script cannot detect a check file that was edited after the run.
 
-- A program meets a case only if it exits 0, prints exactly the expected bytes and prints nothing to stderr. A check that needs a nonzero exit, allows a warning or accepts several formats does not fit, and a miss may then be correct behavior.
-- "Regression" is the label for met on the base and missed on the change. It supports a claim about your change only if both builds are what you say they are and the source really requires what failed.
+- A program meets a case only if it exits 0, prints exactly the expected bytes and prints nothing to stderr. The evidence says which of the three failed. A check that needs a nonzero exit, allows a warning or accepts several formats does not fit, and a miss may then be correct behavior.
+- "Regression" is only the label for met on the base and missed on the change. Before you call it a regression in your change, confirm that:
+  - each label is the build you say it is, and these arguments ask both builds for the same task
+  - the source requires the property that failed, and the evidence shows that this property failed
+  - the requirement was not changed on purpose
+  - the miss does not come from setup, such as a file or variable the program needs and did not get
+  - the supporting cases came out as you predicted; if a control failed, find out why first
 - "Missed on both" does not show a shared cause.
 - "Preserved" covers one input. It does not clear a branch.
 - "Inconclusive" means at least one side was blocked, for example because a program was missing. The other side may still have run.
-- The report gives the size of the actual output and where it first differs, not the output itself.
+- Report what was recorded, and mark any cause or missing output you infer as an inference.
 
 ## Use your own programs
 

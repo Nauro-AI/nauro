@@ -19,7 +19,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, TextIO
 
 from pydantic import AfterValidator, BeforeValidator, Field, ValidationError
 
@@ -159,10 +159,19 @@ def prepare(argv: list[str]) -> Comparison:
     )
 
 
+def _discard(stream: TextIO) -> None:
+    """Drop what a failed stream still holds, so that exit does not fail on it again."""
+    with contextlib.suppress(OSError, ValueError):
+        descriptor = stream.fileno()
+        os.dup2(os.open(os.devnull, os.O_WRONLY), descriptor)
+
+
 def _fail(status: int, message: str) -> int:
     if sys.stderr is not None:
-        with contextlib.suppress(OSError, ValueError):
+        try:
             print(f"error: {message}", file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            _discard(sys.stderr)
     return status
 
 
@@ -174,11 +183,15 @@ def _give_up(message: str) -> int:
     return _fail(3, f"{message}. Programs may have run. There is no usable report.")
 
 
-def _discard_stdout() -> None:
-    """Drop what is still buffered, so that Python does not write it again on exit."""
-    with contextlib.suppress(OSError, ValueError):
-        stdout = sys.stdout.fileno()
-        os.dup2(os.open(os.devnull, os.O_WRONLY), stdout)
+def _write_report(report: bytes) -> bool:
+    """Write the report once and say whether all of it was accepted."""
+    try:
+        # Unbuffered stdout can take only part of the report, or none of it, without an error.
+        written = sys.stdout.buffer.write(report)
+        sys.stdout.buffer.flush()
+    except (OSError, ValueError):
+        return False
+    return written == len(report)
 
 
 def _compare(comparison: Comparison) -> int:
@@ -193,11 +206,8 @@ def _compare(comparison: Comparison) -> int:
         return _refuse(REFUSED)
     except (qa_review.ReportError, OSError, RuntimeError, ValueError, MemoryError):
         return _give_up("the comparison did not finish")
-    try:
-        sys.stdout.buffer.write(report)
-        sys.stdout.buffer.flush()
-    except (OSError, ValueError):
-        _discard_stdout()
+    if not _write_report(report):
+        _discard(sys.stdout)
         return _give_up("the report could not be written to stdout")
     return 0
 
@@ -210,7 +220,7 @@ def main(argv: list[str]) -> int:
     except CheckError as exc:
         return _refuse(str(exc))
     except KeyboardInterrupt:
-        _discard_stdout()
+        _discard(sys.stdout)
         return _give_up("the comparison was interrupted")
 
 

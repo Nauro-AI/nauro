@@ -32,7 +32,7 @@ PRIVATE = "PRIVATE"
 sys.path.insert(0, str(SCRIPTS))
 checker, runner, reader = map(importlib.import_module, ("qa_check", "qa_runner", "qa_review"))
 
-pytestmark = pytest.mark.skipif(os.name != "posix", reason="runs scripts through a shebang line")
+needs_posix = pytest.mark.skipif(os.name != "posix", reason="launches scripts by shebang line")
 
 PROGRAM = """#!{python} -ISB
 import json, sys, time
@@ -115,6 +115,7 @@ def _outcomes(report: bytes) -> list[tuple[str, str, str]]:
     return [(item.id, item.base.outcome, item.changed.outcome) for item in findings]
 
 
+@needs_posix
 def test_one_approved_check_reaches_both_builds(bench: Bench, tmp_path: Path) -> None:
     """The separator with a space shows the regression; the same pair agrees without it."""
     base, changed = bench.program("one", SPLIT), bench.program("two", SPLIT_TRIMMED)
@@ -157,6 +158,7 @@ def test_one_approved_check_reaches_both_builds(bench: Bench, tmp_path: Path) ->
     assert _outcomes(result.stdout) == [("plain", "met", "met")]
 
 
+@needs_posix
 def test_text_and_arguments_arrive_as_exact_bytes(bench: Bench) -> None:
     streams = (
         "",
@@ -284,7 +286,11 @@ def _require_refusal(bench: Bench, capture: Any, message: str) -> None:
         (lambda argv: _replace(argv, 3, PRIVATE + " label"), "labels are valid and different"),
         (lambda argv: _replace(argv, 4, argv[4] + ".bat"), "neither program is a batch file"),
         (lambda argv: _replace(argv, 4, argv[2]), "are the same file"),
-        (lambda argv: _replace(argv, 4, _link(argv[2], os.symlink)), "are the same file"),
+        pytest.param(
+            lambda argv: _replace(argv, 4, _link(argv[2], os.symlink)),
+            "are the same file",
+            marks=needs_posix,
+        ),
         (lambda argv: _replace(argv, 4, _link(argv[2], os.link)), "are the same file"),
         (lambda argv: _replace(argv, 4, "two"), "plain absolute path"),
         (lambda argv: _replace(argv, 4, ""), "plain absolute path"),
@@ -312,6 +318,7 @@ def _link(target: str, make: Callable[[str, str], None]) -> str:
     return target + "-alias"
 
 
+@needs_posix
 def test_misses_and_blocked_runs_are_complete_reports(bench: Bench) -> None:
     bench.write(_document(_case("only", "a\n", "a\n")))
     good = bench.program("good", ECHO)
@@ -351,7 +358,7 @@ def test_an_unfinished_comparison_is_uncertain(
 
     monkeypatch.setattr(checker.qa_runner, "compare_targets", fail)
     bench.write(GOOD)
-    assert checker.main(bench.argv("/abs/one", "/abs/two", "list")) == 3
+    assert checker.main(bench.argv(bench.root / "one", bench.root / "two", "list")) == 3
     _require_uncertainty(*capsysbinary.readouterr())
 
 
@@ -362,15 +369,25 @@ def _require_uncertainty(out: bytes, err: bytes) -> None:
     assert PRIVATE.encode() not in err
 
 
-@pytest.mark.parametrize("method", ["write", "flush"])
-def test_a_failed_write_is_uncertain(
-    bench: Bench, monkeypatch: Any, capsysbinary: Any, method: str
-) -> None:
-    def fail(*args: object) -> None:
-        raise OSError(28, PRIVATE)
+def _full_disk(*args: object) -> None:
+    raise OSError(28, PRIVATE)
 
-    buffer = SimpleNamespace(write=lambda data: len(data), flush=lambda: None)
-    setattr(buffer, method, fail)
+
+@needs_posix
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"write": _full_disk},
+        {"flush": _full_disk},
+        {"write": lambda data: None},
+        {"write": lambda data: 0},
+        {"write": lambda data: len(data) - 1},
+    ],
+)
+def test_a_failed_write_is_uncertain(
+    bench: Bench, monkeypatch: Any, capsysbinary: Any, failure: dict[str, Any]
+) -> None:
+    buffer = SimpleNamespace(**{"write": len, "flush": lambda: None, **failure})
     closed = io.BytesIO()
     closed.close()
     monkeypatch.setattr(sys, "stdout", SimpleNamespace(buffer=buffer, fileno=closed.fileno))
@@ -391,21 +408,72 @@ def _closed_pipe() -> Iterator[int]:
         os.close(write_end)
 
 
-def test_a_reader_that_left_gives_one_message_and_status_3(bench: Bench) -> None:
+@pytest.fixture(params=["", "1"], ids=["buffered", "unbuffered"])
+def finish(request: Any, bench: Bench) -> Callable[..., Any]:
+    """Run a good check in a real process, so that the status is the one a caller sees."""
     bench.write(GOOD)
-    base, changed = bench.program("one", ECHO), bench.program("two", ECHO)
-    with _closed_pipe() as stdout:
-        result = _script(
-            "qa_check.py",
-            *bench.argv(base, changed, "list"),
-            capture_output=False,
-            stdout=stdout,
-            stderr=subprocess.PIPE,
-        )
+    programs = bench.program("one", ECHO), bench.program("two", ECHO)
+    environment = {**os.environ, "PYTHONUNBUFFERED": request.param}
+
+    def run(*arguments: str, **streams: Any) -> Any:
+        streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **streams}
+        argv = bench.argv(*programs, *arguments)
+        return _script("qa_check.py", *argv, capture_output=False, env=environment, **streams)
+
+    return run
+
+
+@needs_posix
+def test_a_reader_that_left_gives_one_message_and_status_3(finish: Any) -> None:
+    with _closed_pipe() as pipe:
+        result = finish("list", stdout=pipe)
     assert result.returncode == 3
     _require_uncertainty(b"", result.stderr)
 
 
+@needs_posix
+def test_a_full_pipe_is_not_a_complete_report(bench: Bench, finish: Any) -> None:
+    """The reader is still there, so nothing but the missing bytes shows the failure."""
+    read_end, write_end = os.pipe()
+    with open(read_end, "rb") as reading, open(write_end, "wb", buffering=0) as writing:
+        os.set_blocking(write_end, False)
+        filled = 0
+        for size in (4096, 1):
+            while written := writing.write(b"x" * size):
+                filled += written
+        result = finish("list", stdout=writing)
+        writing.close()
+        assert reading.read() == b"x" * filled
+    assert (result.returncode, len(bench.launches())) == (3, 4)
+    _require_uncertainty(b"", result.stderr)
+
+
+@needs_posix
+def test_a_truncated_file_is_not_a_complete_report(bench: Bench, finish: Any) -> None:
+    resource = importlib.import_module("resource")
+    path = bench.root / "report.json"
+    with path.open("wb") as stdout:
+        result = finish(
+            "list",
+            stdout=stdout,
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (512, 512)),
+        )
+    assert (result.returncode, path.stat().st_size, len(bench.launches())) == (3, 512, 4)
+    _require_uncertainty(b"", result.stderr)
+
+
+@needs_posix
+def test_a_lost_diagnostic_keeps_the_status(bench: Bench, finish: Any) -> None:
+    with _closed_pipe() as pipe:
+        refused = finish("list", "extra", stderr=pipe)
+        assert (refused.returncode, refused.stdout, bench.launches()) == (2, b"", [])
+        assert finish("list", stdout=pipe, stderr=pipe).returncode == 3
+        complete = finish("list", stderr=pipe)
+    assert complete.returncode == 0
+    assert _outcomes(complete.stdout) == [("first", "met", "met"), ("last", "met", "met")]
+
+
+@needs_posix
 def test_closed_stdout_is_refused_before_launch(bench: Bench) -> None:
     bench.write(GOOD)
     base, changed = bench.program("one", ECHO), bench.program("two", ECHO)
@@ -417,6 +485,7 @@ def test_closed_stdout_is_refused_before_launch(bench: Bench) -> None:
     assert result.stderr == b"error: stdout is closed. No program was launched.\n"
 
 
+@needs_posix
 def test_an_interrupt_during_a_run_is_uncertain(bench: Bench) -> None:
     bench.write(GOOD)
     slow, other = bench.program("slow", "time.sleep(60)"), bench.program("other", ECHO)
