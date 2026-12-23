@@ -729,6 +729,49 @@ def test_timeline_marks_positioned_by_date_not_index(tmp_path, monkeypatch):
     assert cx[4] == max(cx.values())
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("`**/*.py`", "<code>**/*.py</code>"),
+        ("*use `*x*` now*", "<em>use <code>*x*</code> now</em>"),
+        ("**use `x` now**", "<strong>use <code>x</code> now</strong>"),
+        ("*use `x*`", "*use <code>x*</code>"),
+        ("A `ok` and `*x*", "A <code>ok</code> and `<em>x</em>"),
+        ("`<&*x*>`", "<code>&lt;&amp;*x*&gt;</code>"),
+        ("A ` then *later*", "A ` then <em>later</em>"),
+        ("*`*x*`*", "<em><code>*x*</code></em>"),
+        ("**`**x**`**", "<strong><code>**x**</code></strong>"),
+        ("`*a` and `b*`", "<code>*a</code> and <code>b*</code>"),
+        ("* `*x*` *", "* <code>*x*</code> *"),
+        ("Plain & simple", "Plain &amp; simple"),
+        ("**bold** *italic* `code`", "<strong>bold</strong> <em>italic</em> <code>code</code>"),
+    ],
+)
+def test_graph_inline_markdown(source, expected):
+    from nauro.graph.html_render import _esc, _inline_md
+
+    assert _inline_md(_esc(source)) == expected
+
+
+def test_graph_inline_markdown_preserves_literal_markers():
+    from nauro.graph.html_render import _inline_md
+
+    assert _inline_md("<star/> <star_/> `*x*`") == "<star/> <star_/> <code>*x*</code>"
+
+
+def test_graph_code_spans_in_body_blocks():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "## Files `**/*.py`\nChoose `*x*`.\n\n*Use `*a\nb*` now*\n- Match `**b**`\n1. Skip `*c*`"
+    assert _render_body_markdown(body) == (
+        '<h4 class="body-h2">Files <code>**/*.py</code></h4>'
+        "<p>Choose <code>*x*</code>.</p>"
+        "<p><em>Use <code>*a b*</code> now</em></p>"
+        "<ul><li>Match <code>**b**</code></li></ul>"
+        "<ol><li>Skip <code>*c*</code></li></ol>"
+    )
+
+
 def test_bodies_default_on_and_no_include_bodies_redacts(tmp_path, monkeypatch):
     """Decision bodies render by default; --no-include-bodies redacts them.
 

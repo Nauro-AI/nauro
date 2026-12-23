@@ -1676,10 +1676,19 @@ _BODY_ORDERED = re.compile(r"^\d+\.\s+(.*)$")
 
 def _inline_md(escaped: str) -> str:
     """Apply inline emphasis to already-escaped text."""
-    escaped = _BODY_CODE.sub(r"<code>\1</code>", escaped)
+    # Hide only code asterisks so emphasis can still wrap the entire span.
+    # Neither escaping nor the generated HTML tags can introduce this marker.
+    marker = "<star/>"
+    while marker in escaped:
+        marker = marker.replace("/>", "_/>")
+
+    def render_code(match: re.Match[str]) -> str:
+        return f"<code>{match.group(1).replace('*', marker)}</code>"
+
+    escaped = _BODY_CODE.sub(render_code, escaped)
     escaped = _BODY_BOLD.sub(r"<strong>\1</strong>", escaped)
     escaped = _BODY_ITALIC.sub(r"<em>\1</em>", escaped)
-    return escaped
+    return escaped.replace(marker, "*")
 
 
 def _render_body_markdown(body: str) -> str:
