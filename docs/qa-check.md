@@ -75,7 +75,7 @@ Before anything runs, you get one plan with the expected result and every comman
 - the expected result comes from a requirement you agree with, not from what the code prints
 - the paths, network use and anything outside the scratch directory are acceptable
 
-Approve all of it, approve part of it, or change it. Your client may still ask about single commands. Answering those does not approve the plan, and approving the plan does not answer them. The agent may not retry a failed step or run a different command without asking you again.
+Approve it or ask for a changed plan. If you approve only part, nothing runs until you approve the rest or agree to a smaller plan. Your client may still ask about single commands. Answering those does not approve the plan, and approving the plan does not answer them. The agent may not retry a failed step or run a different command without asking you again.
 
 ## Example
 
@@ -92,25 +92,34 @@ Expected  "2". docs/usage.md:14 at base: "min_length is the shortest word that
           is counted. The default is 1."
 Risk      src/tally.c:31 changed ">=" to ">". No test has a word of exactly min_length.
 
-Run once for SIDE=base and once for SIDE=changed. All paths are literal in the full plan.
-1 Scratch  mkdir -m 700 /tmp/qa-tally, then home-SIDE and one directory per run in it
-2 Copy     git -c core.hooksPath=/dev/null clone --no-hardlinks --no-checkout \
-             --template= /work/tally /tmp/qa-tally/SIDE
-           git -C /tmp/qa-tally/SIDE -c core.hooksPath=/dev/null checkout --detach <commit ID>
+Step 1 runs once. Steps 2 to 5 run for SIDE=base, then for SIDE=changed. Step 6 runs once.
+GIT stands for: git -c core.hooksPath=/dev/null -c core.fsmonitor=false
+The full plan writes out every path and command.
+1 Scratch  mkdir -m 700 /tmp/qa-tally (stops if it exists)
+2 Copy     GIT clone --no-hardlinks --no-checkout --template= /work/tally /tmp/qa-tally/SIDE
+           GIT -C /tmp/qa-tally/SIDE checkout --detach <commit ID for SIDE>
+           mkdir /tmp/qa-tally/SIDE-home /tmp/qa-tally/SIDE-tmp /tmp/qa-tally/SIDE-runs
+           Confirm: GIT -C /tmp/qa-tally/SIDE rev-parse HEAD prints that commit ID,
+           GIT --no-optional-locks -C /tmp/qa-tally/SIDE status --short prints nothing,
+           and ls /tmp/qa-tally/SIDE shows no bin or build directory
 3 Build    in /tmp/qa-tally/SIDE: /usr/bin/make build
-           runs: cc -o bin/tally src/tally.c (same Makefile on both sides)
+           runs: mkdir -p bin, then cc -o bin/tally src/tally.c
 4 Test     in /tmp/qa-tally/SIDE: /usr/bin/make test
-           runs: tests/run.sh, which reads tests/data and writes build/test.log
-5 Check    in a fresh run directory: /tmp/qa-tally/SIDE/bin/tally notes.txt
+           runs: mkdir -p build, then sh tests/run.sh, which runs bin/tally on
+           tests/data and writes build/test.log
+5 Check    for each run below: mkdir /tmp/qa-tally/SIDE-runs/RUN, write both files there,
+           and in that directory run /tmp/qa-tally/SIDE/bin/tally notes.txt
              run       notes.txt        tally.toml        expected
              main      "an old map\n"   min_length = 3    2
              nearby    "maple river\n"  min_length = 3    2
              setting   "an old map\n"   min_length = 1    3
-6 Clean up rm -rf /tmp/qa-tally
+6 Clean up rm -rf /tmp/qa-tally, only if step 1 created it and ls -A /tmp/qa-tally shows
+           nothing but the eight directories from step 2
 
-Environment for 3 to 5: only PATH=/usr/bin:/bin and HOME=/tmp/qa-tally/home-SIDE.
-Network: none. No submodules or content filters. Writes outside /tmp/qa-tally: none
-expected. This is not a sandbox.
+Environment for 3 to 5: only PATH=/usr/bin:/bin, HOME=/tmp/qa-tally/SIDE-home and
+TMPDIR=/tmp/qa-tally/SIDE-tmp. The Makefile and tests/run.sh are the same on both sides.
+Network: none. No submodules, content filters or other Git helpers.
+Writes outside /tmp/qa-tally: none expected. This is not a sandbox.
 Do you trust both commits and the Makefile and tests/run.sh steps, and approve 1 to 6?
 ```
 
@@ -131,16 +140,16 @@ nearby    2          exit 0, "2"    exit 0, "2"
 setting   3          exit 0, "3"    exit 0, "3"
 
 Source    docs/usage.md:14 at base. The branch does not change that page or mention a new rule.
-Identity  Both copies were clean at the commits above and had no bin/ before the build.
+Identity  Step 2 confirmed both commits, clean copies, and no bin/ or build/ before the build.
           Each run used the absolute path of the program built in that copy.
-Config    Changing min_length changed the result on both sides, so tally.toml was read.
+Config    Changing min_length changed the result on both sides, so the setting took effect.
 Tests     make test passed on both sides. It has no word of exactly min_length.
 Limits    One task on one machine. Other commands and input encodings were not tested.
 Repeat    Steps 1 to 5 above. The full answer repeats the commits, commands and files.
-Cleanup   /tmp/qa-tally was removed.
+Cleanup   /tmp/qa-tally held only this run's files and was removed.
 ```
 
-One result covers one task. If it holds on both sides, that does not clear the branch. If both sides fail, or it is not shown which code or configuration ran, there is no verdict on the branch.
+One result covers one task. If it holds on both sides, that does not clear the branch. If both sides fail, or it is not shown which code ran or that both sides had the same valid configuration in the documented place, there is no verdict on the branch. If a documented setting works on the base and stops having its effect on the branch under those same conditions, that is a finding.
 
 ## Optional: compare exact output with the runner
 
