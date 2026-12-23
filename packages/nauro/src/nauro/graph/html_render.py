@@ -1671,7 +1671,22 @@ _BODY_BOLD = re.compile(r"\*\*(.+?)\*\*")
 _BODY_ITALIC = re.compile(r"(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)")
 _BODY_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _BODY_BULLET = re.compile(r"^[-*]\s+(.*)$")
-_BODY_ORDERED = re.compile(r"^\d+\.\s+(.*)$")
+_BODY_ORDERED = re.compile(r"^(\d+)\.\s+(.*)$")
+
+
+def _body_list_item(line: str) -> tuple[str, str] | None:
+    if ordered := _BODY_ORDERED.match(line):
+        return ordered.group(1), ordered.group(2).strip()
+    if bullet := _BODY_BULLET.match(line):
+        return "", bullet.group(1).strip()
+    return None
+
+
+def _render_body_list(items: list[str], first_number: str) -> str:
+    tag = "ol" if first_number else "ul"
+    start = f' start="{first_number}"' if first_number not in ("", "1") else ""
+    lis = "".join(f"<li>{_inline_md(_esc(it))}</li>" for it in items)
+    return f"<{tag}{start}>{lis}</{tag}>"
 
 
 def _inline_md(escaped: str) -> str:
@@ -1699,7 +1714,7 @@ def _render_body_markdown(body: str) -> str:
     parts: list[str] = []
     para: list[str] = []
     items: list[str] = []
-    list_tag = "ul"
+    first_number = ""
     # Indentation of the most recent list item's marker. A following line
     # indented further than this is a wrapped continuation of that item.
     item_indent = 0
@@ -1712,8 +1727,7 @@ def _render_body_markdown(body: str) -> str:
 
     def flush_list() -> None:
         if items:
-            lis = "".join(f"<li>{_inline_md(_esc(it))}</li>" for it in items)
-            parts.append(f"<{list_tag}>{lis}</{list_tag}>")
+            parts.append(_render_body_list(items, first_number))
             items.clear()
 
     for raw in body.split("\n"):
@@ -1738,16 +1752,14 @@ def _render_body_markdown(body: str) -> str:
             )
             continue
 
-        bullet = _BODY_BULLET.match(stripped)
-        ordered = _BODY_ORDERED.match(stripped)
-        if bullet or ordered:
+        if item := _body_list_item(stripped):
             flush_para()
-            tag = "ol" if ordered else "ul"
-            if items and tag != list_tag:
+            number, text = item
+            if items and bool(number) != bool(first_number):
                 flush_list()
-            list_tag = tag
+            first_number = first_number if items else number
             item_indent = len(raw) - len(raw.lstrip())
-            items.append((ordered or bullet).group(1).strip())
+            items.append(text)
             continue
 
         # A line directly following a list item, indented further than the
