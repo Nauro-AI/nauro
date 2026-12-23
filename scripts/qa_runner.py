@@ -8,6 +8,7 @@ and are not contained. ``docs/qa-runner.md`` gives the rules, limits and an exam
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -47,7 +48,7 @@ STRICT = ConfigDict(
 
 
 class PlanError(Exception):
-    """A plan that cannot be run. Nothing was launched."""
+    """A plan that cannot be run as given or from this process. Nothing was launched."""
 
 
 class _BlockedError(Exception):
@@ -149,6 +150,12 @@ class _Completed:
     stdout_start: bytes
     stdout_size: int
     stderr_size: int
+
+
+def _check_exit_codes_collectable() -> None:
+    """Refuse a caller whose SIGCHLD setting can discard an exit code, which Python reads as 0."""
+    if hasattr(signal, "SIGCHLD") and signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+        raise PlanError("cannot run: SIGCHLD must have its default handling in this process")
 
 
 def _check_available(target: Target) -> None:
@@ -282,6 +289,7 @@ def compare_targets(
         where = ".".join(str(part) for part in error["loc"]) or "plan"
         message = error["msg"].removeprefix("Value error, ")
         raise PlanError(f"invalid plan at {where}: {message}") from exc
+    _check_exit_codes_collectable()
     report = Report(
         format="experimental-qa-report/1",
         synthetic=plan.synthetic,

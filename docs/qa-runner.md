@@ -12,6 +12,7 @@ The first six points are up to you. The runner cannot check them.
 - **Declared files.** Pass each script or other file a program needs as an absolute `Path`, not as text. The runner cannot tell which text arguments name files.
 - **Expected bytes.** Write them from the requirement. Do not copy them from what the base prints.
 - **Suitable programs.** Use deterministic programs that run as a single process, print little and work in the environment described below.
+- **Child processes.** On macOS and Linux, leave `SIGCHLD` at its default in the process that calls the runner, and let nothing else in that process collect child processes until the call returns. Otherwise Python can lose a program's exit code and read it as 0. The runner refuses to start if Python reports any other setting, including your own handler, because it cannot tell what a handler does. It cannot see a setting made outside Python, a later change or another thread that collects children. It never changes the setting.
 - **Success rule.** A program meets a requirement only if it exits 0, writes exactly the expected bytes to stdout and writes nothing to stderr. Any other completed run is a miss, including a crash or a warning on stderr.
 - **Limits.** 1 to 20 cases. Stdin and expected stdout are at most 64 bytes each and must be plain `bytes`. Each program gets five seconds, then it is stopped and recorded as blocked.
 - **Environment.** Each run gets a new empty working directory and an empty environment (only `SYSTEMROOT` on Windows), so `PATH`, `HOME` and your variables are not passed on.
@@ -63,7 +64,7 @@ NAURO=/absolute/path/to/nauro
 - Replace the executables with absolute paths to your two builds, and give each target its own label. Labels are not verified.
 - Arguments are a tuple, and each one reaches the program unchanged. `pathlib` itself drops a trailing slash and `.` parts when you create a `Path`, so the program never sees them. A `Path` subclass that gives a relative path or another spelling is refused. For a script, the executable is the interpreter and the script is a `Path` argument, for example `Target("build-a", Path(sys.executable), ("-I", "-S", "-B", Path("/abs/tool.py")))`.
 - `recheck` is optional. Set `synthetic=False` only when the programs and requirements are real.
-- An invalid plan raises `PlanError` before anything is launched.
+- An invalid plan or an unsupported `SIGCHLD` setting raises `PlanError` before anything is launched.
 - A blocked outcome gives one of four reasons: `executable unavailable`, `declared input unavailable`, `could not start` or `timed out`. None of them says why it happened.
 
 ## The bundled example

@@ -9,6 +9,7 @@ import dataclasses
 import importlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from collections.abc import Callable
@@ -52,6 +53,30 @@ if mode == "warn":
     sys.stderr.write("{PRIVATE}")
 if mode == "exit2":
     sys.exit(2)
+"""
+
+# Compares a passing program with one that exits 2, under one SIGCHLD policy, counting launches.
+POLICY_CALLER = """
+import os, signal, sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from qa_runner import Case, PlanError, Target, compare_targets
+
+reap = lambda *_: os.waitpid(-1, os.WNOHANG)
+policy = {"default": signal.SIG_DFL, "ignored": signal.SIG_IGN, "reaped": reap}[sys.argv[3]]
+signal.signal(signal.SIGCHLD, policy)
+launches = []
+sys.addaudithook(lambda event, _: launches.append(event) if event == "subprocess.Popen" else None)
+flags = ("-I", "-S", "-B", Path(sys.argv[2]))
+base, changed = (Target(mode, Path(sys.executable), (*flags, mode)) for mode in ("ok", "exit2"))
+case = Case("only", "The child behaves.", b"", b"ok\\n")
+try:
+    sys.stdout.buffer.write(compare_targets((case,), base, changed, synthetic=True))
+except PlanError as exc:
+    print(exc, file=sys.stderr)
+assert signal.getsignal(signal.SIGCHLD) == policy
+sys.exit(len(launches))
 """
 
 Folded = type("Folded", (bytes,), {"__eq__": lambda self, other: self.lower() == other.lower()})
@@ -316,6 +341,21 @@ def test_invalid_plans_launch_nothing(
         runner.compare_targets(**(plan | change if part == "plan" else plan))
     assert message in str(caught.value)
     launch.assert_not_called()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGCHLD"), reason="SIGCHLD needs POSIX")
+@pytest.mark.parametrize("policy", ["default", "ignored", "reaped"])
+def test_lost_exit_codes_are_refused_before_launch(target: Any, policy: str) -> None:
+    """Each policy gets its own process, so the test worker's signal handling never changes."""
+    result = _script("-c", POLICY_CALLER, SCRIPTS, target("child").arguments[3], policy)
+    if policy == "default":
+        assert (result.returncode, result.stderr) == (2, b"")
+        item = _parse(result.stdout).findings[0]
+        assert (item.base.outcome, item.changed.outcome) == ("met", "missed")
+        assert item.changed.evidence.startswith("Exit 2. Stdout: 3 bytes, equal to expected.")
+    else:
+        assert (result.returncode, result.stdout) == (0, b"")
+        assert b"SIGCHLD must have its default handling" in result.stderr
 
 
 def test_largest_plan_fits_the_reader(runner: Any, target: Any) -> None:
