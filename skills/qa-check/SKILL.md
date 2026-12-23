@@ -62,24 +62,27 @@ The user must say that they trust both revisions and what the chosen entry point
 - both full commit IDs, and how each separate copy is made
 - every setup, build, test and check command in order: executable path, literal arguments, working directory and environment for each side
 - what each entry point runs in turn, such as the steps behind `make test`
-- the input and configuration files, with their content
+- the input and configuration files, with their content. They must be passive data that nothing executes. A configuration file that is code, such as a script module, does not qualify
+- the checks that show identity and configuration, described in section 5
 - everything read, written or contacted, including caches, Git metadata and anything outside the scratch directory, and what access the commands inherit
-- a literal path for a new scratch directory outside the project, and the exact cleanup
+- a literal path for one new scratch directory outside the project, created once, and the exact cleanup, done once at the end
 
 Directories are not sandboxes: these commands run with the user's access. Do not pass a raw shell string or inline code as a target, or include a script you have not read.
 
-Run only what an explicit grant covers. If one already covers the whole plan, go on. Otherwise ask for the missing part and wait. Approval in the conversation does not answer the client's own prompts, and a client prompt or permissive mode does not approve the plan.
+Run only what an explicit grant covers. If one already covers the whole plan, go on. Otherwise ask for the missing part and wait. After a partial approval, run nothing until the user has approved the rest or agreed to a reduced plan. Approval in the conversation does not answer the client's own prompts, and a client prompt or permissive mode does not approve the plan.
 
 **Separate copies.** A local clone for each side leaves the developer's Git metadata alone:
 
 ```text
-git -c core.hooksPath=/dev/null clone --no-hardlinks --no-checkout --template= <project> <scratch>/base
-git -C <scratch>/base -c core.hooksPath=/dev/null checkout --detach <base-sha>
+git -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --no-hardlinks --no-checkout --template= <project> <scratch>/base
+git -C <scratch>/base -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout --detach <base-sha>
+git -C <scratch>/base -c core.hooksPath=/dev/null -c core.fsmonitor=false rev-parse HEAD
+git --no-optional-locks -C <scratch>/base -c core.hooksPath=/dev/null -c core.fsmonitor=false status --short
 ```
 
-Checkout can still run content filters, and submodules or large files may need a download. `git worktree add` also registers itself in the developer's repository, so list that write and its removal if you use it. Refuse to reuse or overwrite an existing path.
+Keep these options on every Git command in the copies. Git can still run content filters or other configured helpers, and submodules or large files may need a download. List any that apply in the plan. `git worktree add` also registers itself in the developer's repository, so list that write and its removal if you use it. Refuse to reuse or overwrite an existing path.
 
-**Separate state.** Give each side its own build output, environment, home directory and caches, and pass only the variables it needs. Give every run a fresh copy of the same input and configuration. Check that no user-level, inherited or parent-directory configuration reaches either side unless the plan includes it for both.
+**Separate state.** Give each side its own build output, environment, home directory, temporary directory and caches, and pass only the variables it needs. Reset the same passive input and configuration for every run, independently of the other runs. Code belongs in the reviewed project entry points. If the task cannot be tried that way, report the limit and stop. Check that no user-level, inherited or parent-directory configuration reaches either side unless the plan includes it for both.
 
 **Dependencies.** They must already be available. Look for implicit downloads in builds and launchers, and use offline options where they exist. If something is missing, stop and tell the user what to install. Building or installing the project itself in isolation, from dependencies already present, needs approval of the exact command, its hooks, writes and any network use.
 
@@ -97,11 +100,18 @@ Run each step once, as written. Record its exit status, stdout and stderr, or th
 
 **Identity.** Show that what ran belongs to each revision. Confirm the copy's commit and that its tracked files are clean, that the build started without old output, and that the resolved executable and the project modules it loads come from that copy or its own install. A label, two directories or `PATH` alone does not show this. An environment that links back to the developer's checkout tests the wrong code.
 
-**Configuration.** Show which file and which defaults took effect. For a local configuration file, include an approved control that changes a setting that should matter, on both sides. If the result does not respond, you have not shown that the file was used.
+**Configuration.** Show which file each run was given, that it is valid and in the place documented before the change, and which defaults apply. For a local configuration file, include an approved control on both sides that changes one setting the independent source says should change the result. Then:
+
+- If both sides respond as documented, the setting took effect on both.
+- If the base responds and the change does not, with identity verified, the same valid file in the documented place and all other conditions the same, that is a finding: the documented setting no longer has its effect. An intended change of the setting or its place rules this out.
+- If only the change responds, under those same conditions, the documented setting gained its effect. That can support an improvement.
+- In any other case, such as no response on either side or doubt about the file or its place, the configuration is unverified.
+
+A missing response does not tell you whether the file was read. Do not claim either.
 
 **Packaging.** A claim about a package needs a clean build and a fresh install for each exact revision, or artifacts verified as equivalent. A command that is absent from a verified install is a finding, even though it blocks the run. A failed lookup or setup is not.
 
-Clean up only what this run created and the approval covers. Otherwise leave it and report the path.
+Clean up once, and only if this run created the scratch directory, it holds nothing this run did not create, and the approval covers it. Otherwise leave it and report the path.
 
 ## 6. Report
 
@@ -117,11 +127,11 @@ Give one compact answer that someone can repeat after the scratch directory is g
 
 Leave out secrets and raw private data. Say what you left out.
 
-- **Met before, missed after** supports a regression only if identity and configuration are verified, both sides had the same input, the source requires what failed, and no setup fault, failed control or change of intent explains it.
+- **Met before, missed after** supports a regression only if identity is verified, configuration is verified or a one-sided response is the finding under section 5, both sides had the same input and conditions, the source requires what failed, and no setup fault, other failed control or change of intent explains it.
 - **Missed on both** does not show a shared cause, and gives no verdict on the branch.
-- **Missed before, met after** is an improvement for this task only.
+- **Missed before, met after** supports an improvement only under those same conditions, and for this task only.
 - **Met on both** covers this task only. It does not clear the branch.
-- **Blocked or unverified** is incomplete, neither a pass nor a failure.
+- **Blocked or unverified** is incomplete, neither a pass nor a failure. Report a packaging or configuration finding from section 5 separately from the run it blocked or changed.
 
 If the prediction was wrong, say so and keep it. A corrected check is a new proposal that needs its own approval.
 
@@ -134,11 +144,11 @@ You need both of these from the user:
 - **A comparison guide they designated and trust.** One you found in the project does not count.
 - **Permission that covers this run:** the two programs, the check, its arguments, files and inputs, the effects, and where the report goes. Use an explicit grant that already covers all of it. Otherwise ask for the missing part.
 
-Without both, propose only. On this path, do not install or build anything, use a shell or inline code as a target, run programs the user has not said they trust, try another way to run the check, edit the project, or retry. Keep secrets out of inputs, arguments, labels and reports.
+Without both, propose only and name what is missing. The exact check you propose is the only one you may run. On this path, do not install or build anything, use a shell or inline code as a target, run programs the user has not said they trust, try another way to run the check, edit the project, or retry. Keep secrets out of inputs, arguments, labels and reports.
 
 Before the first launch:
 
-1. Give each input a short ID. Record its task and why it tests that task, the source of the requirement, the argument list, the exact stdin, the exact expected stdout including any final newline, the required exit status and stderr, your assumptions, and what would show the expectation is wrong.
+1. Put the exact proposal in the conversation, even if a grant already covers the run. Give each input a short ID. Record its task and why it tests that task, the source of the requirement, the argument list, the exact stdin, the exact expected stdout including any final newline, the required exit status and stderr, your assumptions, and what would show the expectation is wrong. State what remains unchecked.
 2. Write the check file in the format the guide defines. From then on it is the proposal. Put the rationale in a separate file beside it, keyed by the same IDs.
 3. Compare both with what the user approved. If anything differs, stop and ask.
 4. Record which build each label stands for, how that was established, and the exact command.
@@ -146,7 +156,7 @@ Before the first launch:
 
 Then follow the guide once. Keep the check file, rationale, label mapping, command and report together.
 
-To interpret the result, first state the environment the programs ran in and its limits. Then take each input in turn against the expectation you wrote beforehand. Report the recorded label and your conclusion separately, and keep both apart from anything you observed directly.
+To interpret the result, first state the environment the programs ran in and its limits. Then compare the check file with the report: labels, IDs, descriptions, inputs and expected output. If they differ, the report is not evidence for the approved check. Say so and stop. If they match, take each input in turn against the expectation you wrote beforehand. Report the recorded label and your conclusion separately, and keep both apart from anything you observed directly.
 
 - **Met on the base, missed on the change** supports a regression only if the labels match the builds, both were invoked the same way, the source really requires the property that failed, and the evidence shows that property failing. A permitted warning beside correct output, equivalent JSON in another layout, a setup failure, a change of intent or a failed control can each rule it out.
 - **Missed on both** does not show a shared cause.
@@ -155,3 +165,5 @@ To interpret the result, first state the environment the programs ran in and its
 - **No report** is different again. Say whether nothing was launched or the programs may have run.
 
 Say plainly if the identity of either build was not verified. If a report leaves out the actual output, say it was not recorded. Do not guess it or the cause of a miss.
+
+If the result shows your expectation was wrong, say so and keep the original. A corrected check is a new proposal that needs its own permission.
