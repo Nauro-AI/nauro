@@ -38,7 +38,6 @@ from qa_review import (
 )
 
 TIMEOUT_SECONDS = 5.0
-MAX_CASES = 20
 MAX_STREAM_BYTES = 64
 # Windows programs need SYSTEMROOT to start; everywhere else the environment is empty.
 CHILD_ENVIRONMENT = {
@@ -60,6 +59,12 @@ class _BlockedError(Exception):
 def _check_description(value: str) -> str:
     if not value.strip() or not value.isascii() or not value.isprintable():
         raise ValueError("a description is one line of printable ASCII and not blank")
+    return value
+
+
+def _check_stream(value: Any) -> bytes:
+    if type(value) is not bytes:
+        raise ValueError("a stream is plain bytes, not a subclass or another type")
     return value
 
 
@@ -86,7 +91,7 @@ def _check_executable(value: Path) -> Path:
 
 
 Description = Annotated[str, Field(max_length=120), AfterValidator(_check_description)]
-Stream = Annotated[bytes, Field(max_length=MAX_STREAM_BYTES)]
+Stream = Annotated[bytes, Field(max_length=MAX_STREAM_BYTES), BeforeValidator(_check_stream)]
 Argument = Annotated[str | InstanceOf[Path], BeforeValidator(_check_argument)]
 Executable = Annotated[InstanceOf[Path], AfterValidator(_check_executable)]
 
@@ -119,7 +124,7 @@ class _Plan(BaseModel):
 
     model_config = STRICT
 
-    cases: Annotated[tuple[Case, ...], Field(min_length=1, max_length=MAX_CASES)]
+    cases: Annotated[tuple[Case, ...], Field(min_length=1, max_length=20)]
     base: Target
     changed: Target
     recheck: Target | None

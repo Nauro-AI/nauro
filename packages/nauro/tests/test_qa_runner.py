@@ -57,6 +57,12 @@ if mode == "exit2":
     sys.exit(2)
 """
 
+
+class Folded(bytes):
+    def __eq__(self, other: Any) -> bool:
+        return self.lower() == other.lower()
+
+
 needs_sort = pytest.mark.skipif(
     sys.platform not in ("linux", "darwin"), reason="/usr/bin/sort is only expected there"
 )
@@ -89,14 +95,11 @@ def _compare(runner: Any, *targets: Any, stdin: bytes = b"", expected: bytes = b
     """Compare one case in both display modes and require identical outcomes."""
     case = runner.Case("only", "The child behaves.", stdin, expected)
     recheck = targets[2] if len(targets) > 2 else None
-    results = []
-    for show_stdout in (False, True):
-        data = runner.compare_targets(
-            (case,), *targets[:2], recheck=recheck, synthetic=True, show_stdout=show_stdout
-        )
-        results.append((data, _parse(data).findings[0]))
-    (default, hidden), (_, shown) = results
+    options = {"recheck": recheck, "synthetic": True}
+    default = runner.compare_targets((case,), *targets[:2], **options)
+    public = runner.compare_targets((case,), *targets[:2], **options, show_stdout=True)
     assert PRIVATE.encode() not in default
+    hidden, shown = _parse(default).findings[0], _parse(public).findings[0]
     for side in ("base", "changed", "recheck"):
         one, two = getattr(hidden, side), getattr(shown, side)
         assert (one and (one.outcome, one.reason)) == (two and (two.outcome, two.reason))
@@ -215,37 +218,29 @@ def test_completed_programs_miss(runner: Any, target: Any, mode: str, evidence: 
     assert (omission in item.changed.evidence) == (mode == "flood")
 
 
-def test_two_misses_are_not_a_regression(runner: Any, target: Any) -> None:
-    item = _compare(runner, target("one", "exit2"), target("two", "crlf"))
-    compare = importlib.import_module("qa_review").compare
-    assert compare(item.base.outcome, item.changed.outcome) == "missed on both"
-
-
-def test_unavailable_files_block_without_hiding_other_results(
+def test_blocked_and_missed_outcomes_stay_distinct(
     runner: Any, target: Any, tmp_path: Path
 ) -> None:
     missing, plain = tmp_path / f"{PRIVATE}-missing", tmp_path / f"{PRIVATE}-plain"
     plain.write_text("not executable", encoding="utf-8")
     plain.chmod(0o600)
-    reasons = {
-        "declared input unavailable": [
-            target("changed", script=missing),
-            target("changed", script=tmp_path),
-            target("changed", "ok", missing),
-        ],
-        "executable unavailable": [
-            runner.Target("changed", missing),
-            runner.Target("changed", tmp_path),
-            *([runner.Target("changed", plain)] if os.name == "posix" else []),
-        ],
-    }
+    blocked = [
+        (target("changed", script=missing), "declared input unavailable"),
+        (target("changed", script=tmp_path), "declared input unavailable"),
+        (target("changed", "ok", missing), "declared input unavailable"),
+        (runner.Target("changed", missing), "executable unavailable"),
+        (runner.Target("changed", tmp_path), "executable unavailable"),
+    ]
+    if os.name == "posix":
+        blocked.append((runner.Target("changed", plain), "executable unavailable"))
     ok, compare = target("ok", "ok"), importlib.import_module("qa_review").compare
-    for reason, blocked in reasons.items():
-        for changed in blocked:
-            item = _compare(runner, ok, changed, target("again", "ok"))
-            assert (item.changed.outcome, item.changed.reason) == ("blocked", reason)
-            assert compare(item.base.outcome, item.changed.outcome) == "inconclusive"
-            assert item.recheck.outcome == "met"
+    for changed, reason in blocked:
+        item = _compare(runner, ok, changed, target("again", "ok"))
+        assert (item.changed.outcome, item.changed.reason) == ("blocked", reason)
+        assert compare(item.base.outcome, item.changed.outcome) == "inconclusive"
+        assert item.recheck.outcome == "met"
+    item = _compare(runner, target("one", "exit2"), target("two", "crlf"))
+    assert compare(item.base.outcome, item.changed.outcome) == "missed on both"
     item = _compare(runner, ok, target("changed", "exit2"), target("again", script=missing))
     assert compare(item.base.outcome, item.changed.outcome) == "regression"
     assert (item.recheck.outcome, item.recheck.reason) == ("blocked", "declared input unavailable")
@@ -289,7 +284,9 @@ def test_bytes_and_arguments_arrive_literally(runner: Any, target: Any) -> None:
         ("plan", {"show_stdout": 1}, "show_stdout: Input should be a valid boolean"),
         ("last", {"id": "first"}, "case IDs must be unique"),
         ("last", {"stdin": b"x" * 65}, "cases.1.stdin: Data should have at most 64 bytes"),
-        ("last", {"expected_stdout": "ok"}, "cases.1.expected_stdout: Input should be a valid"),
+        ("last", {"expected_stdout": "ok"}, "cases.1.expected_stdout: a stream is plain bytes"),
+        ("last", {"expected_stdout": Folded(b"OK\n")}, "expected_stdout: a stream is plain bytes"),
+        ("last", {"stdin": Folded(b"")}, "cases.1.stdin: a stream is plain bytes"),
         ("last", {"description": "two\nlines"}, "cases.1.description: a description is one line"),
         ("base", {"label": "changed"}, "target labels must differ"),
         ("base", {"label": "again"}, "target labels must differ"),

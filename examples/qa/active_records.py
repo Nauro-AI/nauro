@@ -75,7 +75,7 @@ def report(recheck: str | None) -> bytes:
     )
 
 
-def main() -> int:
+def main() -> None:
     parser = argparse.ArgumentParser(description="Compare four ways to count active records.")
     modes = parser.add_subparsers(dest="mode", required=True)
     modes.add_parser("count").add_argument("variant", choices=VARIANTS)
@@ -83,8 +83,7 @@ def main() -> int:
     args = parser.parse_args()
     output = count(args.variant) if args.mode == "count" else report(args.recheck)
     sys.stdout.buffer.write(output)
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

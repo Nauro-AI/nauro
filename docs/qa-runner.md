@@ -1,18 +1,21 @@
 # Compare two trusted local programs
 
-`scripts/qa_runner.py` runs two local command-line programs, or two configurations of one program, on the same inputs. It checks each against a requirement you state and returns a report for [the QA report reader](qa.md). It works with any language that produces a program you can launch.
-
-It is a Python module you import from a checkout. It is an experiment: it is not part of the installed `nauro` command and may change without notice.
+`scripts/qa_runner.py` runs two local command-line programs, or two configurations of one program, on the same inputs. It checks each against a requirement you state and returns a report for [the QA report reader](qa.md). It works with any language that produces a program you can launch. The runner is a Python module you import from a checkout. It is an experiment: it is not part of the installed `nauro` command and may change without notice. Its tests run on Linux in CI and have been run on macOS. Windows has not been tested.
 
 ## Before you run anything
 
-- **Trust.** Only compare programs, arguments, files and inputs you already trust. The programs run with your permissions. This is not a sandbox: it does not contain files, network use, child processes or disk use.
-- **Success rule.** A program meets a requirement only if it exits 0, writes exactly the expected bytes to stdout and writes nothing to stderr. Any other completed run is a miss, including a crash or a warning on stderr.
-- **Limits.** 1 to 20 cases. Stdin and expected stdout are at most 64 bytes each. Each program gets five seconds, then it is stopped and recorded as blocked.
-- **Environment.** Each run gets a new empty working directory and an empty environment (only `SYSTEMROOT` on Windows), so `PATH`, `HOME` and your variables are not passed on. This suits deterministic programs that run as a single process and print little.
-- **What the report keeps.** Target labels, case IDs, descriptions, stdin, expected stdout, exit codes, output lengths and the position of the first difference. Paths, arguments and stderr text are left out. With `show_stdout=True` it also keeps the first 64 bytes of observed stdout, including anything the program echoes when it fails. Nothing detects secrets, so use values you can share.
+The first six points are up to you. The runner cannot check them.
 
-The tests run on Linux in CI and have been run on macOS. Windows has not been tested.
+- **Trust.** Only run a check when you already trust the check itself, the programs, their arguments, files and inputs. The programs run with your permissions. This is not a sandbox: it does not contain file access, network use, child processes or disk use.
+- **No shells or inline code.** Do not use a shell as a target, pass code inline (such as `python -c`), or use an interpreter that runs its stdin as code. The runner adds no shell of its own, but it does not detect or stop any of these.
+- **Stable files.** Keep every local file the check uses unchanged until it finishes.
+- **Declared files.** Pass each script or other file a program needs as an absolute `Path`, not as text. The runner cannot tell which text arguments name files.
+- **Expected bytes.** Write them from the requirement. Do not copy them from what the base prints.
+- **Suitable programs.** Use deterministic programs that run as a single process, print little and work in the environment described below.
+- **Success rule.** A program meets a requirement only if it exits 0, writes exactly the expected bytes to stdout and writes nothing to stderr. Any other completed run is a miss, including a crash or a warning on stderr.
+- **Limits.** 1 to 20 cases. Stdin and expected stdout are at most 64 bytes each and must be plain `bytes`. Each program gets five seconds, then it is stopped and recorded as blocked.
+- **Environment.** Each run gets a new empty working directory and an empty environment (only `SYSTEMROOT` on Windows), so `PATH`, `HOME` and your variables are not passed on.
+- **What the report keeps.** Target labels, case IDs, descriptions, stdin, expected stdout, exit codes, output lengths and the position of the first difference. Paths, arguments and stderr text are left out. With `show_stdout=True` it also keeps the first 64 bytes of observed stdout, including anything the program echoes when it fails. Nothing detects secrets, so use values you can share.
 
 ## A complete check
 
@@ -58,13 +61,10 @@ NAURO=/absolute/path/to/nauro
 ## Use your own programs
 
 - Replace the executables with absolute paths to your two builds, and give each target its own label. Labels are not verified.
-- Write the expected bytes from the requirement. Do not copy them from what the base prints.
-- Arguments are a tuple. Each one is passed as is, with no shell. Use a `Path` for a file the program needs: if it is missing, the outcome is blocked instead of missed.
-- Programs that need an interpreter take the interpreter as the executable and the script as a `Path` argument, for example `Target("build-a", Path(sys.executable), ("-I", "-S", "-B", Path("/abs/tool.py")))`.
+- Arguments are a tuple, and each one reaches the program unchanged. For a script, the executable is the interpreter and the script is a `Path` argument, for example `Target("build-a", Path(sys.executable), ("-I", "-S", "-B", Path("/abs/tool.py")))`.
 - `recheck` is optional. Set `synthetic=False` only when the programs and requirements are real.
 - An invalid plan raises `PlanError` before anything is launched.
-
-A blocked outcome gives one of four reasons: `executable unavailable`, `declared input unavailable`, `could not start` or `timed out`. None of them says why it happened.
+- A blocked outcome gives one of four reasons: `executable unavailable`, `declared input unavailable`, `could not start` or `timed out`. None of them says why it happened.
 
 ## The bundled example
 
