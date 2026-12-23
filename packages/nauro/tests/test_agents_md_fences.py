@@ -98,3 +98,24 @@ def test_unclosed_fence_leaves_file_untouched_on_regen_and_remove(tmp_path, monk
         result = runner.invoke(app, command)
         assert result.exit_code == 0, result.output
         assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "manual", ["Before release.\n\n```sh\npytest -q\n```\n\nThen tag.", "Plain notes."]
+)
+def test_open_fence_in_generated_payload_does_not_hide_manual(tmp_path, monkeypatch, manual):
+    repo = adopt_env(monkeypatch, tmp_path)
+    runner = CliRunner()
+    assert runner.invoke(app, ["adopt", "--name", "sample"]).exit_code == 0
+    path = repo / "AGENTS.md"
+    for command in (["sync"], ["note", "Release checklist"]):
+        path.write_text(generate_agents_md("sample", "Truncated question\n  ```yaml", manual))
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, result.output
+        assert "Truncated question" not in path.read_text()
+        assert parse_preserved_sections(path).manual == manual
+
+    path.write_text(generate_agents_md("sample", "Truncated question\n  ```yaml", manual))
+    result = runner.invoke(app, ["adopt", "--remove", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert path.read_text() == f"# Manual\n\n{manual}\n"

@@ -372,7 +372,11 @@ def parse_preserved_sections(agents_md_path: Path) -> PreservedSections:
     headers = {SKILLS_SECTION_HEADER: "skills", MANUAL_SECTION_HEADER: "manual"}
     markers: list[tuple[int, str | None]] = []
     try:
-        for index, line in unfenced_lines(lines, require_closed=True):
+        # Generated questions can be truncated mid-fence. Only track fences
+        # from the first user section so they cannot hide the user's notes.
+        first = next((i for i, line in enumerate(lines) if line in headers), len(lines))
+        for offset, line in unfenced_lines(lines[first:], require_closed=True):
+            index = first + offset
             if line in headers:
                 # Only the other section can end the current one.
                 if not markers or markers[-1][1] != headers[line]:
