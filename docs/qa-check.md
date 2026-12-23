@@ -151,7 +151,7 @@ Source    docs/usage.md:14 at base: "min_length is the shortest word that is cou
 Controls  nearby and setting have no word of exactly min_length, so the change should not affect
           them. They differ only in min_length, and the count went from 2 to 0 on both sides,
           so the setting took effect on both.
-Identity  Both copies passed the checks below before the build. Each run used the absolute path
+Identity  Both copies passed step 3 below before the build. Each run used the absolute path
           of the program built in that copy.
 Tests     make test passed on both sides. It has no word of exactly min_length.
 Limits    One task on one machine. Other commands and input encodings were not tested. An
@@ -160,10 +160,13 @@ Missing   The system, make and cc versions were not recorded, so a repeat may us
 Scratch   /tmp/qa-tally was left in place. Look through it before you remove it.
 
 Repeat    This is a record, not permission. It runs code from both commits, so trust them first.
-          It needs /bin/sh, git, /usr/bin/make, and cc in /usr/bin or /bin. No network.
+          It needs /bin/sh, git, /usr/bin/make, and cc in /usr/bin or /bin. No network use and
+          no writes outside NEW are expected. The project has no submodules, content filters or
+          other Git helpers. Your own Git settings could add some, so check them first.
 Replace these names, and no others, in the commands:
   REPO      absolute path of a local clone that contains both commits
-  NEW       absolute path outside REPO that does not exist yet (no spaces in either path)
+  NEW       absolute path outside REPO that does not exist yet, in a directory that does
+            (in both paths use only letters, digits, "/", "_", "-" and ".", and no "..")
   SIDE      base, then changed
   COMMIT    the full commit ID above for SIDE
   GIT       git -c core.hooksPath=/dev/null -c core.fsmonitor=false
@@ -171,25 +174,37 @@ Replace these names, and no others, in the commands:
             (commands without ENV use your normal environment)
   RUN, TEXT, LENGTH   main, an old map, 3; nearby, maple river, 3; setting, maple river, 7
 
-Once: mkdir -m 700 NEW
-Then for each SIDE, stopping if the build or a check fails:
-  GIT clone --no-hardlinks --no-checkout --template= REPO NEW/SIDE
-  GIT -C NEW/SIDE checkout --detach COMMIT
-  mkdir NEW/SIDE-home NEW/SIDE-tmp NEW/SIDE-runs
-  GIT -C NEW/SIDE rev-parse HEAD                        # check: prints COMMIT
-  GIT --no-optional-locks -C NEW/SIDE status --short    # check: prints nothing
-  ls NEW/SIDE                                           # check: no bin or build
-  cd NEW/SIDE
-  ENV /usr/bin/make build    # mkdir -p bin, then cc -o bin/tally src/tally.c
-  ENV /usr/bin/make test     # mkdir -p build, then sh tests/run.sh, which runs bin/tally
-                             # on tests/data and writes build/test.log
-  and for each RUN on that SIDE (each \n below writes one LF byte):
-    mkdir NEW/SIDE-runs/RUN
-    cd NEW/SIDE-runs/RUN
-    printf 'TEXT\n' > notes.txt
-    printf 'min_length = LENGTH\n' > tally.toml
-    ENV NEW/SIDE/bin/tally notes.txt
-Compare each exit status and printed number with the table at the top.
+Stop everything, without a retry, as soon as any command in steps 1 to 4 fails, any command but
+the last in step 6 fails, step 3 prints something else, a command is refused, or something happens
+that is not described here. A failed make test, or a last command in step 6 whose exit status or
+count differs from the table, is a result: record it and go on with the other runs and side.
+
+Do step 1 once, then steps 2 to 6 for base, then steps 2 to 6 for changed. From here on, run the
+indented lines one at a time. The lines at the margin are notes, not commands.
+
+1. Create the new directory.
+     mkdir -m 700 NEW
+2. Make the copy.
+     GIT clone --no-hardlinks --no-checkout --template= REPO NEW/SIDE
+     GIT -C NEW/SIDE checkout --detach COMMIT
+     mkdir NEW/SIDE-home NEW/SIDE-tmp NEW/SIDE-runs
+3. Check the copy. Expect COMMIT, then no output, then a list without bin or build.
+     GIT -C NEW/SIDE rev-parse HEAD
+     GIT --no-optional-locks -C NEW/SIDE status --short
+     ls NEW/SIDE
+4. Build. make runs mkdir -p bin, then cc -o bin/tally src/tally.c.
+     cd NEW/SIDE
+     ENV /usr/bin/make build
+5. Test. make runs mkdir -p build, then sh tests/run.sh, which runs bin/tally on tests/data and
+writes build/test.log.
+     ENV /usr/bin/make test
+6. Do this for each RUN. Each \n writes one LF byte. Compare the last command's exit status and
+printed number with the table at the top.
+     mkdir NEW/SIDE-runs/RUN
+     cd NEW/SIDE-runs/RUN
+     printf 'TEXT\n' > notes.txt
+     printf 'min_length = LENGTH\n' > tally.toml
+     ENV NEW/SIDE/bin/tally notes.txt
 ```
 
 One result covers one task. If it holds on both sides, that does not clear the branch. If both sides fail, or it is not shown which code ran or that both sides had the same valid configuration in the documented place, there is no verdict on the branch. If a documented setting works on the base and stops having its effect on the branch under those same conditions, that is a finding.
