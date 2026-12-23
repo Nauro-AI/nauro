@@ -16,40 +16,28 @@ import argparse
 import sys
 from pathlib import Path
 
+VARIANTS = ("base", "changed", "superficial", "genuine")
 RECORDS = b"r1 on\nr2 on\nr3 on\nr4 on\nr5 on\nr6 on\nr7 on\nr8 off\n"
 
 
-def count_base(states: list[str]) -> int:
-    return sum(state == "on" for state in states)
-
-
-def count_changed(states: list[str]) -> int:
-    return sum(int(state) for state in states)
-
-
-def count_superficial(states: list[str]) -> int:
+def count_active(variant: str, states: list[str]) -> int:
+    """Count the records that are on, the way one version of the program would."""
+    if variant == "base":
+        return sum(state == "on" for state in states)
+    if variant == "genuine":
+        return sum({"on": 1, "off": 0}[state] for state in states)
     try:
-        return count_changed(states)
+        return sum(int(state) for state in states)
     except ValueError:
-        return 0
-
-
-def count_genuine(states: list[str]) -> int:
-    return sum({"on": 1, "off": 0}[state] for state in states)
-
-
-VARIANTS = {
-    "base": count_base,
-    "changed": count_changed,
-    "superficial": count_superficial,
-    "genuine": count_genuine,
-}
+        if variant == "superficial":
+            return 0
+        raise
 
 
 def count(variant: str) -> bytes:
     """Count the records on stdin with one variant."""
     lines = sys.stdin.buffer.read().decode("ascii").splitlines()
-    return b"%d\n" % VARIANTS[variant]([line.split()[1] for line in lines])
+    return b"%d\n" % count_active(variant, [line.split()[1] for line in lines])
 
 
 def report(recheck: str | None) -> bytes:
