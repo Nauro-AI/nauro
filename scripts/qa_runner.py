@@ -67,7 +67,7 @@ def _check_stream(value: Any) -> bytes:
 
 
 def _check_argument(value: Any) -> str | Path:
-    """Read a path's text once and keep a plain path, so what is checked is what runs."""
+    """Read a path's text once and keep it unchanged, so what is checked is what runs."""
     text = value.__fspath__() if isinstance(value, Path) else value
     if type(text) is not str:
         raise ValueError("an argument must be a plain str or a Path that gives one")
@@ -78,8 +78,8 @@ def _check_argument(value: Any) -> str | Path:
     if b"\0" in encoded:
         raise ValueError("an argument or path must not contain NUL")
     argument = Path(text) if isinstance(value, Path) else text
-    if isinstance(argument, Path) and not argument.is_absolute():
-        raise ValueError("a path must be absolute")
+    if isinstance(argument, Path) and not (argument.is_absolute() and str(argument) == text):
+        raise ValueError("a path must be absolute and in the form pathlib writes")
     return argument
 
 

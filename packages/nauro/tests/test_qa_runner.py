@@ -20,11 +20,8 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = REPO_ROOT / "scripts"
-READER = SCRIPTS / "qa_review.py"
 EXAMPLE = REPO_ROOT / "examples" / "qa" / "active_records.py"
-GUIDE = REPO_ROOT / "docs" / "qa-runner.md"
 PYTHON = Path(sys.executable)
-SORT = Path("/usr/bin/sort")
 PRIVATE = "PRIVATE"
 FLOOD_BYTES = 1 << 20
 
@@ -114,7 +111,7 @@ def _script(*args: object, cwd: Path | None = None) -> Any:
 
 
 def _read(report: Path, *finding: str) -> str:
-    result = _script(READER, report, *finding)
+    result = _script(SCRIPTS / "qa_review.py", report, *finding)
     assert (result.returncode, result.stderr) == (0, b"")
     return result.stdout.decode()
 
@@ -127,7 +124,8 @@ def test_documented_recipe_runs_outside_the_checkout(tmp_path: Path) -> None:
     work.mkdir()
     for name in ("qa_runner.py", "qa_review.py"):
         shutil.copy(SCRIPTS / name, scripts)
-    recipe = GUIDE.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+    guide = (REPO_ROOT / "docs" / "qa-runner.md").read_text(encoding="utf-8")
+    recipe = guide.split("```python\n")[1].split("```")[0]
     guard = "\nassert not {'nauro', 'nauro_core', 'active_records'} & set(sys.modules)\n"
     (work / "sort_check.py").write_text(recipe + guard, encoding="utf-8")
     result = _script("sort_check.py", scripts, cwd=work)
@@ -156,7 +154,7 @@ def test_native_program_compared_with_a_script(runner: Any, target: Any, tmp_pat
         runner.Case("two-lines", "Lines are ordered.", b"zoe\nada\n", b"ada\nzoe\n"),
         runner.Case("one-line", "One line is unchanged.", b"ada\n", b"ada\n"),
     )
-    base, changed = runner.Target("native", SORT), target("python", "descending")
+    base, changed = runner.Target("native", Path("/usr/bin/sort")), target("python", "descending")
     data = runner.compare_targets(cases, base, changed, synthetic=True, show_stdout=True)
     path = tmp_path / "report.json"
     path.write_bytes(data)
@@ -291,6 +289,9 @@ def test_bytes_and_arguments_arrive_literally(runner: Any, target: Any) -> None:
         ("base", {"executable": _path_giving("sort")}, "base.executable: a path must be absolute"),
         ("base", {"executable": _path_giving(1)}, "base.executable: an argument must be a plain"),
         ("base", {"arguments": (_path_giving("a.py"),)}, "arguments.0: a path must be absolute"),
+        ("base", {"executable": _path_giving(f"{PYTHON}/")}, "in the form pathlib writes"),
+        ("base", {"arguments": (_path_giving(f"{PYTHON}/"),)}, "in the form pathlib writes"),
+        ("base", {"arguments": (_path_giving("/x/./a.py"),)}, "in the form pathlib writes"),
         ("base", {"arguments": (_path_giving(b"/a"),)}, "arguments.0: an argument must be a plain"),
         ("base", {"arguments": "-r"}, "base.arguments: Input should be a valid tuple"),
         ("base", {"arguments": (Path("child.py"),)}, "arguments.0: a path must be absolute"),
@@ -322,12 +323,10 @@ def test_largest_plan_fits_the_reader(runner: Any, target: Any) -> None:
     cases = tuple(
         runner.Case(f"{index:02}".ljust(64, "x"), "\\" * 120, raw, raw) for index in range(20)
     )
-    base, changed, recheck = (target(name * 64, "echo") for name in "abc")
-    data = runner.compare_targets(
-        cases, base, changed, recheck=recheck, synthetic=True, show_stdout=True
-    )
+    a, b, c = (target(name * 64, "echo") for name in "abc")
+    data = runner.compare_targets(cases, a, b, recheck=c, synthetic=True, show_stdout=True)
     with pytest.raises(runner.PlanError, match="at most 20 items"):
-        runner.compare_targets(cases * 2, base, changed, synthetic=True)
+        runner.compare_targets(cases * 2, a, b, synthetic=True)
     assert len(data) <= importlib.import_module("qa_review").MAX_BYTES
     findings = _parse(data).findings
     assert len(findings) == 20

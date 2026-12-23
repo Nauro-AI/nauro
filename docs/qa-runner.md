@@ -61,7 +61,7 @@ NAURO=/absolute/path/to/nauro
 ## Use your own programs
 
 - Replace the executables with absolute paths to your two builds, and give each target its own label. Labels are not verified.
-- Arguments are a tuple, and each one reaches the program unchanged. For a script, the executable is the interpreter and the script is a `Path` argument, for example `Target("build-a", Path(sys.executable), ("-I", "-S", "-B", Path("/abs/tool.py")))`.
+- Arguments are a tuple, and each one reaches the program unchanged. `pathlib` itself drops a trailing slash and `.` parts when you create a `Path`, so the program never sees them. A `Path` subclass that gives a relative path or another spelling is refused. For a script, the executable is the interpreter and the script is a `Path` argument, for example `Target("build-a", Path(sys.executable), ("-I", "-S", "-B", Path("/abs/tool.py")))`.
 - `recheck` is optional. Set `synthetic=False` only when the programs and requirements are real.
 - An invalid plan raises `PlanError` before anything is launched.
 - A blocked outcome gives one of four reasons: `executable unavailable`, `declared input unavailable`, `could not start` or `timed out`. None of them says why it happened.
