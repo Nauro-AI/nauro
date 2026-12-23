@@ -65,7 +65,7 @@ The user must say that they trust both revisions and what the chosen entry point
 - the input and configuration files, with their content. They must be passive data that nothing executes. A configuration file that is code, such as a script module, does not qualify
 - the checks that show identity and configuration, described in section 5
 - everything read, written or contacted, including caches, Git metadata and anything outside the scratch directory, and what access the commands inherit
-- a literal path for one new scratch directory outside the project, created once, and the exact cleanup, done once at the end
+- a literal path for one new scratch directory outside the project, created once, and either the exact cleanup, done once at the end, or a note that the directory stays
 
 Directories are not sandboxes: these commands run with the user's access. Do not pass a raw shell string or inline code as a target, or include a script you have not read.
 
@@ -100,18 +100,23 @@ Run each step once, as written. Record its exit status, stdout and stderr, or th
 
 **Identity.** Show that what ran belongs to each revision. Confirm the copy's commit and that its tracked files are clean, that the build started without old output, and that the resolved executable and the project modules it loads come from that copy or its own install. A label, two directories or `PATH` alone does not show this. An environment that links back to the developer's checkout tests the wrong code.
 
-**Configuration.** Show which file each run was given, that it is valid and in the place documented before the change, and which defaults apply. For a local configuration file, include an approved control on both sides that changes one setting the independent source says should change the result. Then:
+**Configuration.** Show which file each run was given, that it is valid and in the place documented before the change, and which defaults apply. For a local configuration file, include an approved control on both sides: two runs that differ only in one setting, which the independent source says should change the result. Prefer an input and values that the suspected defect should not affect. Keep two questions apart:
 
-- If both sides respond as documented, the setting took effect on both.
-- If the base responds and the change does not, with identity verified, the same valid file in the documented place and all other conditions the same, that is a finding: the documented setting no longer has its effect. An intended change of the setting or its place rules this out.
-- If only the change responds, under those same conditions, the documented setting gained its effect. That can support an improvement.
-- In any other case, such as no response on either side or doubt about the file or its place, the configuration is unverified.
+- Did the setting have an effect? Compare the two runs on the same side. If the result changed, it did, even if a result is wrong. A difference caused by a setup fault or by output that varies between runs does not count.
+- Is each result the required one? Judge that against its own expected result.
 
-A missing response does not tell you whether the file was read. Do not claim either.
+Answer the first question only if identity is verified, both sides had the same valid file in the documented place, and all other conditions were the same:
+
+- If the result changed on both sides, the setting took effect on both and the configuration is verified.
+- If it changed on the base only, that is a finding: on this input the documented setting no longer has its effect. Report what you saw, such as the same crash in both runs, and not a cause. An intended change of the setting or its place rules this out.
+- If it changed on the changed side only, the documented setting gained its effect. That can support an improvement.
+- If it changed on neither side, or any of those conditions is in doubt, the configuration is unverified.
+
+A missing effect does not tell you whether the file was read. Do not claim either.
 
 **Packaging.** A claim about a package needs a clean build and a fresh install for each exact revision, or artifacts verified as equivalent. A command that is absent from a verified install is a finding, even though it blocks the run. A failed lookup or setup is not.
 
-Clean up once, and only if this run created the scratch directory, it holds nothing this run did not create, and the approval covers it. Otherwise leave it and report the path.
+Clean up once, and only if the approval covers it, this run created the scratch directory, and you have verified that everything in it, at every level, came from this run. A listing of the top level does not show that. If you are not sure, leave the whole directory and report its path.
 
 ## 6. Report
 
@@ -127,7 +132,7 @@ Give one compact answer that someone can repeat after the scratch directory is g
 
 Leave out secrets and raw private data. Say what you left out.
 
-- **Met before, missed after** supports a regression only if identity is verified, configuration is verified or a one-sided response is the finding under section 5, both sides had the same input and conditions, the source requires what failed, and no setup fault, other failed control or change of intent explains it.
+- **Met before, missed after** supports a regression only if identity is verified, configuration is verified or a one-sided effect is the finding under section 5, both sides had the same input and conditions, the source requires what failed, and no setup fault, change of intent or problem shown by another control explains it instead. A control that fails because of the same defect does not rule it out.
 - **Missed on both** does not show a shared cause, and gives no verdict on the branch.
 - **Missed before, met after** supports an improvement only under those same conditions, and for this task only.
 - **Met on both** covers this task only. It does not clear the branch.
@@ -156,7 +161,12 @@ Before the first launch:
 
 Then follow the guide once. Keep the check file, rationale, label mapping, command and report together.
 
-To interpret the result, first state the environment the programs ran in and its limits. Then compare the check file with the report: labels, IDs, descriptions, inputs and expected output. If they differ, the report is not evidence for the approved check. Say so and stop. If they match, take each input in turn against the expectation you wrote beforehand. Report the recorded label and your conclusion separately, and keep both apart from anything you observed directly.
+To interpret the result, first state the environment the programs ran in and its limits. Then compare the report with what was approved:
+
+- The synthetic flag, the case IDs, and each case's description, stdin and expected stdout must match the check file, with no case missing or added.
+- The two revision labels must match the approved command and the mapping from step 4. The check file holds no labels.
+
+Compare values, not layout. Nauro's runner, for example, writes the description, stdin and expected stdout into one sentence, with both streams as Python byte literals of their UTF-8 bytes. That is not a mismatch. If a value differs, the report is not evidence for the approved check. Say so and stop. If they match, take each input in turn against the expectation you wrote beforehand. Report the recorded label and your conclusion separately, and keep both apart from anything you observed directly.
 
 - **Met on the base, missed on the change** supports a regression only if the labels match the builds, both were invoked the same way, the source really requires the property that failed, and the evidence shows that property failing. A permitted warning beside correct output, equivalent JSON in another layout, a setup failure, a change of intent or a failed control can each rule it out.
 - **Missed on both** does not show a shared cause.
