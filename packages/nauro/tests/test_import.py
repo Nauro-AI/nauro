@@ -1909,3 +1909,171 @@ def test_import_memory_bank_decision_with_an_active_title_is_not_counted(
 
     assert counts["decisions"] == 0
     assert {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")} == before
+
+
+def test_import_madr_front_matter_and_bullet_statuses(scaffolded_store: Path, tmp_path: Path):
+    adr_dir = tmp_path / "madr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-use-mysql.md").write_text(
+        '---\nstatus: "superseded by ADR-0003"\n---\n\n# Use MySQL\n\n'
+        "## Context and Problem Statement\n\nWe need a database.\n\n"
+        "## Decision Outcome\n\nUse MySQL.\n",
+        encoding="utf-8",
+    )
+    (adr_dir / "0002-use-graphql.md").write_text(
+        "# Use GraphQL\n\n* Status: rejected\n* Date: 2024-01-10\n\n"
+        "## Context and Problem Statement\n\nClients want flexible queries.\n\n"
+        "## Decision Outcome\n\nUse GraphQL.\n",
+        encoding="utf-8",
+    )
+    (adr_dir / "0003-use-postgresql.md").write_text(
+        "---\nstatus: accepted\n---\n\n# Use PostgreSQL\n\n"
+        "## Context and Problem Statement\n\nWe need JSON columns.\n\n"
+        "## Decision Outcome\n\nUse PostgreSQL.\n",
+        encoding="utf-8",
+    )
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 2
+    assert counts["_skipped_reasons"] == [
+        "0001-use-mysql.md: status is superseded",
+        "0002-use-graphql.md: status is rejected",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("content", "expected_imported", "expected_reason"),
+    [
+        ('---\nstatus: "rejected"\n---\n\n# Double quoted\n\n## Decision\n\nNo.\n', 0, "rejected"),
+        (
+            "---\nstatus: 'deprecated'\n---\n\n# Single quoted\n\n## Decision\n\nNo.\n",
+            0,
+            "deprecated",
+        ),
+        ("---\nstatus: superseded\n---\n\n# Unquoted\n\n## Decision\n\nNo.\n", 0, "superseded"),
+        ("# Bullet dash\n\n- status: rejected\n\n## Decision\n\nNo.\n", 0, "rejected"),
+        (
+            "# Bullet star upper\n\n* STATUS: Deprecated by v2\n\n## Decision\n\nNo.\n",
+            0,
+            "deprecated",
+        ),
+        (
+            "# Context bullet ignored\n\n### Context\n\n"
+            "- Status: rejected\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "```md\n# Fake title\n\n- Status: rejected\n```\n\n"
+            "# Real title\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "  ```md\n# Example decision\n\n- Status: rejected\n  ```\n\n"
+            "# Use PostgreSQL\n\n## Decision\n\nUse PostgreSQL.\n",
+            1,
+            None,
+        ),
+        (
+            "# Real title\n\n```md\n- Status: rejected\n```\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus: rejected\n---\n\n# Section wins h2\n\n"
+            "## Status\n\nAccepted\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus: rejected\n---\n\n# Section wins h3\n\n"
+            "### Status\n\nAccepted\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus: rejected\n---\n\n# Fm beats bullet skip\n\n"
+            "- Status: accepted\n\n## Decision\n\nNo.\n",
+            0,
+            "rejected",
+        ),
+        (
+            "---\nstatus: accepted\n---\n\n# Fm beats bullet import\n\n"
+            "- Status: rejected\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus:\n---\n\n# Empty fm falls through\n\n"
+            "- Status: rejected\n\n## Decision\n\nNo.\n",
+            0,
+            "rejected",
+        ),
+        (
+            "---\nstatus: # optional\n---\n\n# Comment fm falls through\n\n"
+            "- Status: rejected\n\n## Decision\n\nNo.\n",
+            0,
+            "rejected",
+        ),
+        (
+            '---\nstatus: " " # optional\n---\n\n# Blank quoted fm falls through\n\n'
+            "* Status: superseded\n\n## Decision\n\nNo.\n",
+            0,
+            "superseded",
+        ),
+    ],
+)
+def test_import_madr_status_precedence_and_edge_cases(
+    scaffolded_store: Path,
+    tmp_path: Path,
+    content: str,
+    expected_imported: int,
+    expected_reason: str | None,
+):
+    adr_dir = tmp_path / "edge_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-edge.md").write_text(content, encoding="utf-8")
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == expected_imported
+    if expected_reason is None:
+        assert counts["skipped"] == 0
+    else:
+        assert counts["skipped"] == 1
+        assert counts["_skipped_reasons"] == [f"0001-edge.md: status is {expected_reason}"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "---\nstatus: accepted\n---\n\n# Use PostgreSQL\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+        "# Use PostgreSQL\n\n* Status: accepted\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+    ],
+)
+def test_import_madr_bytes_unchanged(scaffolded_store: Path, tmp_path: Path, content: str):
+    adr_dir = tmp_path / "madr_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-use-postgresql.md").write_text(content, encoding="utf-8")
+
+    module = sys.modules["nauro_core.operations.propose_decision"]
+    with patch.object(module, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2025, 1, 2, tzinfo=timezone.utc)
+        counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {"imported": 1, "skipped": 0, "_skipped_reasons": []}
+    expected = (
+        "---\ndate: 2025-01-02\nversion: 1\n"
+        "status: active\nconfidence: medium\n"
+        "decision_type: null\nreversibility: null\nsource: null\n"
+        "files_affected: []\nsupersedes: null\n"
+        "superseded_by: null\n---\n\n# 002 — Use PostgreSQL\n\n"
+        "## Decision\n\nNeed JSON.\n\nUse PostgreSQL.\n"
+    )
+    actual = (scaffolded_store / "decisions" / "002-use-postgresql.md").read_bytes()
+    assert actual == expected.replace("\n", os.linesep).encode("utf-8")
