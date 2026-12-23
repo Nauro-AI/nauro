@@ -1,0 +1,342 @@
+"""Tests for the trusted local CLI comparison helper in ``scripts/``.
+
+Programs run for real. Only the invalid-plan tests patch the launch, to prove it is not reached.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS = REPO_ROOT / "scripts"
+READER = SCRIPTS / "qa_review.py"
+EXAMPLE = REPO_ROOT / "examples" / "qa" / "active_records.py"
+GUIDE = REPO_ROOT / "docs" / "qa-runner.md"
+PYTHON = Path(sys.executable)
+SORT = Path("/usr/bin/sort")
+PRIVATE = "PRIVATE"
+FLOOD_BYTES = 1 << 20
+
+CHILD = f"""
+import sys, time
+mode, *rest = sys.argv[1:]
+data = sys.stdin.buffer.read()
+write = sys.stdout.buffer.write
+if mode == "echo":
+    write(data)
+elif mode == "descending":
+    write(b"".join(sorted(data.splitlines(True), reverse=True)))
+elif mode == "args":
+    write("|".join(rest).encode())
+elif mode == "flood":
+    write(b"ok\\n".ljust({FLOOD_BYTES}, b"x"))
+elif mode == "crlf":
+    write(b"ok\\r\\n")
+elif mode == "wrong":
+    write(b"{PRIVATE}\\n")
+elif mode == "sleep" and data == b"sleep":
+    write(b"{PRIVATE}")
+    sys.stdout.flush()
+    time.sleep(60)
+else:
+    write(b"ok\\n")
+if mode == "warn":
+    sys.stderr.write("{PRIVATE}")
+if mode == "exit2":
+    sys.exit(2)
+"""
+
+needs_sort = pytest.mark.skipif(
+    sys.platform not in ("linux", "darwin"), reason="/usr/bin/sort is only expected there"
+)
+
+
+@pytest.fixture(autouse=True)
+def runner(monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    return importlib.import_module("qa_runner")
+
+
+@pytest.fixture
+def target(runner: Any, tmp_path: Path) -> Callable[..., Any]:
+    """Build targets that run the synthetic child from a path that must stay private."""
+    script = tmp_path / f"{PRIVATE} path" / "child.py"
+    script.parent.mkdir()
+    script.write_text(CHILD, encoding="utf-8")
+
+    def build(label: str, *arguments: str | Path, script: Path = script) -> Any:
+        return runner.Target(label, PYTHON, ("-I", "-S", "-B", script, *arguments))
+
+    return build
+
+
+def _parse(data: bytes) -> Any:
+    return importlib.import_module("qa_review").parse_report(data)
+
+
+def _compare(runner: Any, *targets: Any, stdin: bytes = b"", expected: bytes = b"ok\n") -> Any:
+    """Compare one case in both display modes and require identical outcomes."""
+    case = runner.Case("only", "The child behaves.", stdin, expected)
+    recheck = targets[2] if len(targets) > 2 else None
+    results = []
+    for show_stdout in (False, True):
+        data = runner.compare_targets(
+            (case,), *targets[:2], recheck=recheck, synthetic=True, show_stdout=show_stdout
+        )
+        results.append((data, _parse(data).findings[0]))
+    (default, hidden), (_, shown) = results
+    assert PRIVATE.encode() not in default
+    for side in ("base", "changed", "recheck"):
+        one, two = getattr(hidden, side), getattr(shown, side)
+        assert (one and (one.outcome, one.reason)) == (two and (two.outcome, two.reason))
+        assert one is None or one.evidence is None or two.evidence.startswith(one.evidence)
+    return shown
+
+
+def _script(*args: object, cwd: Path | None = None) -> Any:
+    return subprocess.run(
+        [sys.executable, "-I", "-B", *map(str, args)], capture_output=True, cwd=cwd, timeout=120
+    )
+
+
+def _read(report: Path, *finding: str) -> str:
+    result = _script(READER, report, *finding)
+    assert (result.returncode, result.stderr) == (0, b"")
+    return result.stdout.decode()
+
+
+@needs_sort
+def test_documented_recipe_runs_outside_the_checkout(tmp_path: Path) -> None:
+    """The guide's program needs only the runner, the reader and the locked dependencies."""
+    scripts, work = tmp_path / "checkout" / "scripts", tmp_path / "work"
+    scripts.mkdir(parents=True)
+    work.mkdir()
+    for name in ("qa_runner.py", "qa_review.py"):
+        shutil.copy(SCRIPTS / name, scripts)
+    recipe = GUIDE.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+    guard = "\nassert not {'nauro', 'nauro_core', 'active_records'} & set(sys.modules)\n"
+    (work / "sort_check.py").write_text(recipe + guard, encoding="utf-8")
+    result = _script("sort_check.py", scripts, cwd=work)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
+
+    before = _read(work / "ascending.json")
+    assert "Synthetic data: yes" in before
+    assert "\ntwo-lines: regression\n" in before
+    assert "\none-line: preserved\n" in before
+    assert before.count("Separate recheck: met on sort-restored") == 2
+    detail = _read(work / "ascending.json", "two-lines")
+    met = "Exit 0. Stdout: 8 bytes, equal to expected. Stderr: 0 bytes. Observed stdout: "
+    assert f"Base (sort-plain): met\n  Evidence: {met}" + r"b'ada\nzoe\n'" in detail
+    assert "Changed (sort-reverse): missed\n  Evidence: Exit 0." in detail
+    assert r"first difference at byte 0. Stderr: 0 bytes. Observed stdout: b'zoe\nada\n'" in detail
+    single = _read(work / "ascending.json", "one-line")
+    assert single.count(r"equal to expected. Stderr: 0 bytes. Observed stdout: b'ada\n'") == 3
+    after = _read(work / "descending.json")
+    assert "\ntwo-lines: improved\n" in after
+    assert "\none-line: preserved\n" in after
+
+
+@needs_sort
+def test_native_program_compared_with_a_script(runner: Any, target: Any, tmp_path: Path) -> None:
+    cases = (
+        runner.Case("two-lines", "Lines are ordered.", b"zoe\nada\n", b"ada\nzoe\n"),
+        runner.Case("one-line", "One line is unchanged.", b"ada\n", b"ada\n"),
+    )
+    base, changed = runner.Target("native", SORT), target("python", "descending")
+    data = runner.compare_targets(cases, base, changed, synthetic=True, show_stdout=True)
+    path = tmp_path / "report.json"
+    path.write_bytes(data)
+    listing = _read(path)
+    assert "\ntwo-lines: regression\n" in listing
+    assert "\none-line: preserved\n" in listing
+    two, one = _parse(data).findings
+    sides = (two.base, two.changed, one.base, one.changed)
+    outputs = (b"ada\nzoe\n", b"zoe\nada\n", b"ada\n", b"ada\n")
+    for side, output in zip(sides, outputs, strict=True):
+        assert side.evidence.startswith(f"Exit 0. Stdout: {len(output)} bytes, ")
+        assert side.evidence.endswith(f"Stderr: 0 bytes. Observed stdout: {output!r}")
+
+
+def test_example_separates_the_two_repairs(tmp_path: Path) -> None:
+    rechecks = {"none": None, "superficial": ("missed", "0"), "genuine": ("met", "7")}
+    for repair, recheck in rechecks.items():
+        result = _script(EXAMPLE, "report", *(["--recheck", repair] if recheck else []))
+        assert (result.returncode, result.stderr) == (0, b"")
+        path = tmp_path / f"{repair}.json"
+        path.write_bytes(result.stdout)
+        listing = _read(path)
+        assert "Synthetic data: yes" in listing
+        assert "\nno-records: preserved\n" in listing
+        assert "\neight-records: regression\n" in listing
+        empty, populated = _parse(result.stdout).findings
+        assert populated.base.evidence.endswith(r"b'7\n'")
+        assert populated.changed.evidence.startswith("Exit 1.")
+        assert (populated.recheck is None) == (recheck is None)
+        if recheck:
+            assert empty.recheck.outcome == "met"
+            assert populated.recheck.outcome == recheck[0]
+            assert populated.recheck.evidence.startswith("Exit 0.")
+            assert populated.recheck.evidence.endswith(rf"b'{recheck[1]}\n'")
+
+
+@pytest.mark.parametrize("args", [(), ("count", "other"), ("report", "--recheck", "base")])
+def test_example_usage_errors_write_no_report(args: tuple[str, ...]) -> None:
+    result = _script(EXAMPLE, *args)
+    assert (result.returncode, result.stdout) == (2, b"")
+
+
+@pytest.mark.parametrize(
+    ("mode", "evidence"),
+    [
+        ("exit2", "Exit 2. Stdout: 3 bytes, equal to expected. Stderr: 0 bytes."),
+        ("warn", "Exit 0. Stdout: 3 bytes, equal to expected. Stderr: 7 bytes."),
+        ("crlf", "Stdout: 4 bytes, not equal to expected, first difference at byte 2."),
+        ("wrong", "Stdout: 8 bytes, not equal to expected, first difference at byte 0."),
+        ("flood", f"Stdout: {FLOOD_BYTES} bytes, not equal to expected, extra output from byte 3."),
+        ("echo", "Stdout: 0 bytes, not equal to expected, ended early at byte 0."),
+    ],
+)
+def test_completed_programs_miss(runner: Any, target: Any, mode: str, evidence: str) -> None:
+    item = _compare(runner, target("ok", "ok", PRIVATE), target("changed", mode, PRIVATE))
+    assert (item.base.outcome, item.changed.outcome) == ("met", "missed")
+    assert evidence in item.changed.evidence
+    omission = f"Observed stdout (first 64 of {FLOOD_BYTES} bytes, rest omitted): b'ok\\nxx"
+    assert (omission in item.changed.evidence) == (mode == "flood")
+
+
+def test_two_misses_are_not_a_regression(runner: Any, target: Any) -> None:
+    item = _compare(runner, target("one", "exit2"), target("two", "crlf"))
+    compare = importlib.import_module("qa_review").compare
+    assert compare(item.base.outcome, item.changed.outcome) == "missed on both"
+
+
+def test_unavailable_files_block_without_hiding_other_results(
+    runner: Any, target: Any, tmp_path: Path
+) -> None:
+    missing, plain = tmp_path / f"{PRIVATE}-missing", tmp_path / f"{PRIVATE}-plain"
+    plain.write_text("not executable", encoding="utf-8")
+    plain.chmod(0o600)
+    reasons = {
+        "declared input unavailable": [
+            target("changed", script=missing),
+            target("changed", script=tmp_path),
+            target("changed", "ok", missing),
+        ],
+        "executable unavailable": [
+            runner.Target("changed", missing),
+            runner.Target("changed", tmp_path),
+            *([runner.Target("changed", plain)] if os.name == "posix" else []),
+        ],
+    }
+    ok, compare = target("ok", "ok"), importlib.import_module("qa_review").compare
+    for reason, blocked in reasons.items():
+        for changed in blocked:
+            item = _compare(runner, ok, changed, target("again", "ok"))
+            assert (item.changed.outcome, item.changed.reason) == ("blocked", reason)
+            assert compare(item.base.outcome, item.changed.outcome) == "inconclusive"
+            assert item.recheck.outcome == "met"
+    item = _compare(runner, ok, target("changed", "exit2"), target("again", script=missing))
+    assert compare(item.base.outcome, item.changed.outcome) == "regression"
+    assert (item.recheck.outcome, item.recheck.reason) == ("blocked", "declared input unavailable")
+
+
+def test_timeout_blocks_one_observation_and_continues(
+    runner: Any, target: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "TIMEOUT_SECONDS", 2.0)
+    cases = (
+        runner.Case("slow", "The child answers.", b"sleep", b"ok\n"),
+        runner.Case("quick", "The child answers.", b"", b"ok\n"),
+    )
+    data = runner.compare_targets(
+        cases, target("base", "ok"), target("changed", "sleep"), synthetic=True, show_stdout=True
+    )
+    slow, quick = _parse(data).findings
+    assert (slow.base.outcome, slow.changed.outcome) == ("met", "blocked")
+    assert slow.changed.reason == "timed out"
+    assert (quick.base.outcome, quick.changed.outcome) == ("met", "met")
+    assert PRIVATE.encode() not in data
+
+
+def test_bytes_and_arguments_arrive_literally(runner: Any, target: Any) -> None:
+    raw = b"\x00\\x00 \xff\r\n\t'\""
+    item = _compare(runner, target("a", "echo"), target("b", "echo"), stdin=raw, expected=raw)
+    assert (item.base.outcome, item.changed.outcome) == ("met", "met")
+    assert item.base.evidence.endswith(f"Observed stdout: {raw!r}")
+    assert repr(raw) in item.expectation
+    words = ["a b", "$(touch ran)", "`x`", "*", ";|&>f", '"q" %PATH%', ""]
+    expected = "|".join(words).encode()
+    item = _compare(runner, target("a", "args", *words), target("b", "ok"), expected=expected)
+    assert (item.base.outcome, item.changed.outcome) == ("met", "missed")
+
+
+@pytest.mark.parametrize(
+    ("part", "change", "message"),
+    [
+        ("plan", {"cases": ()}, "cases: Tuple should have at least 1 item"),
+        ("plan", {"synthetic": "false"}, "synthetic: Input should be a valid boolean"),
+        ("plan", {"show_stdout": 1}, "show_stdout: Input should be a valid boolean"),
+        ("last", {"id": "first"}, "case IDs must be unique"),
+        ("last", {"stdin": b"x" * 65}, "cases.1.stdin: Data should have at most 64 bytes"),
+        ("last", {"expected_stdout": "ok"}, "cases.1.expected_stdout: Input should be a valid"),
+        ("last", {"description": "two\nlines"}, "cases.1.description: a description is one line"),
+        ("base", {"label": "changed"}, "target labels must differ"),
+        ("base", {"label": "again"}, "target labels must differ"),
+        ("base", {"executable": Path("sort")}, "base.executable: a path must be absolute"),
+        ("base", {"executable": PYTHON.with_name("RUN.Cmd")}, "a batch file needs a shell"),
+        ("base", {"arguments": "-r"}, "base.arguments: Input should be a valid tuple"),
+        ("base", {"arguments": (Path("child.py"),)}, "arguments.0: a path must be absolute"),
+        ("base", {"arguments": ("a\0b",)}, "arguments.0: an argument or path must not contain NUL"),
+        ("base", {"arguments": (1,)}, "arguments.0: an argument is a plain str or a pathlib.Path"),
+    ],
+)
+def test_invalid_plans_launch_nothing(
+    runner: Any, target: Any, monkeypatch: Any, part: str, change: dict[str, Any], message: str
+) -> None:
+    launch = Mock(side_effect=AssertionError("launched"))
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    first, last = (runner.Case(name, "Fine.", b"", b"ok\n") for name in ("first", "last"))
+    base = target("base", "ok")
+    if part == "last":
+        last = dataclasses.replace(last, **change)
+    elif part == "base":
+        base = dataclasses.replace(base, **change)
+    plan = {"cases": (first, last), "base": base, "changed": target("changed", "ok")}
+    plan |= {"recheck": target("again", "ok"), "synthetic": True}
+    with pytest.raises(runner.PlanError) as caught:
+        runner.compare_targets(**(plan | change if part == "plan" else plan))
+    assert message in str(caught.value)
+    launch.assert_not_called()
+
+
+def test_largest_plan_fits_the_reader(runner: Any, target: Any) -> None:
+    raw = b"\xff" * 64
+    cases = tuple(
+        runner.Case(f"{index:02}".ljust(64, "x"), "\\" * 120, raw, raw) for index in range(20)
+    )
+    base, changed, recheck = (target(name * 64, "echo") for name in "abc")
+    data = runner.compare_targets(
+        cases, base, changed, recheck=recheck, synthetic=True, show_stdout=True
+    )
+    with pytest.raises(runner.PlanError, match="at most 20 items"):
+        runner.compare_targets(cases * 2, base, changed, synthetic=True)
+    assert len(data) <= importlib.import_module("qa_review").MAX_BYTES
+    findings = _parse(data).findings
+    assert len(findings) == 20
+    for item in findings:
+        sides = (item.base, item.changed, item.recheck)
+        assert [side.outcome for side in sides] == ["met"] * 3
+        assert repr(raw) in item.expectation
+        for text in (item.expectation, *(side.evidence for side in sides)):
+            assert len(text) <= 1000 and text.isascii() and text.isprintable()
