@@ -759,6 +759,27 @@ def test_graph_inline_markdown_preserves_literal_markers():
     assert _inline_md("<star/> <star_/> `*x*`") == "<star/> <star_/> <code>*x*</code>"
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "1. Export\n\n2. Import\n\n3. Verify",
+            "<ol><li>Export</li></ol>"
+            '<ol start="2"><li>Import</li></ol>'
+            '<ol start="3"><li>Verify</li></ol>',
+        ),
+        ("1. A\nNote\n2. B", '<ol><li>A</li></ol><p>Note</p><ol start="2"><li>B</li></ol>'),
+        ("5. A\n6. B", '<ol start="5"><li>A</li><li>B</li></ol>'),
+        ("5. A\n1. B", '<ol start="5"><li>A</li><li>B</li></ol>'),
+        ("5. A\n- B\n1. C", '<ol start="5"><li>A</li></ol><ul><li>B</li></ul><ol><li>C</li></ol>'),
+    ],
+)
+def test_body_list_start(body, expected):
+    from nauro.graph.html_render import _render_body_markdown
+
+    assert _render_body_markdown(body) == expected
+
+
 def test_graph_code_spans_in_body_blocks():
     from nauro.graph.html_render import _render_body_markdown
 
