@@ -123,14 +123,19 @@ Clean up once, and only if the approval covers it, this run created the scratch 
 Give one compact answer that someone can repeat after the scratch directory is gone:
 
 - the effect on the user, in one or two sentences
-- the expected result and its independent source, beside the prediction you wrote
-- both commit IDs, how identity and configuration were established, and the setup recipe
-- the commands as run, working directories, environment, and safe input and configuration content or a recipe for it
+- the expected result of each run, controls included, and its independent source, beside the prediction you wrote
+- both commit IDs, how identity and configuration were established, and how to make and verify fresh independent copies at a new path
+- every setup, build, test and check command as run on each side, with its working directory and environment
+- the exact content and location of each input and configuration file, line endings included, or a recipe that recreates it without loss
 - exit status and relevant output for each side, or that it did not launch, with the smallest useful diff between them
 - tests run, skipped and blocked
 - evidence against your conclusion, limits, what is incomplete, and any scratch left behind
 
 Leave out secrets and raw private data. Say what you left out.
+
+Before you send the answer, do a final check: could a reader with a fresh checkout and only this answer reconstruct the comparison and every control that supports it, or the steps up to a block? They do not have the conversation, the plan or the scratch files, so define every short name and do not rely on any of those.
+
+If a detail is missing and you recorded it, add it. If you did not record it, or must withhold it, name it and say what cannot be repeated without it. Do not guess it or run anything again to get it. The recipe is a record, not permission to run it.
 
 - **Met before, missed after** supports a regression only if identity is verified, configuration is verified or a one-sided effect is the finding under section 5, both sides had the same input and conditions, the source requires what failed, and no setup fault, change of intent or problem shown by another control explains it instead. A control that fails because of the same defect does not rule it out.
 - **Missed on both** does not show a shared cause, and gives no verdict on the branch.

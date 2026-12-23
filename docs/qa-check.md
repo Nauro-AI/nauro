@@ -140,15 +140,56 @@ main      2          exit 0, "2"    exit 0, "0"
 nearby    2          exit 0, "2"    exit 0, "2"
 setting   0          exit 0, "0"    exit 0, "0"
 
-Source    docs/usage.md:14 at base. The branch does not change that page or mention a new rule.
-Identity  Step 2 confirmed both commits, clean copies, and no bin/ or build/ before the build.
-          Each run used the absolute path of the program built in that copy.
-Config    From nearby to setting only min_length changed, and the count went from 2 to 0 on
-          both sides, so the setting took effect on both.
+Task      "tally notes.txt" prints how many words in notes.txt are long enough to count.
+          min_length in tally.toml, in the working directory, sets the shortest length.
+Compared  base <full base commit ID>, where the branch left local main
+          changed <full changed commit ID>, the last commit on the branch
+Diff      src/tally.c:31 changed ">=" to ">", which fits the result.
+Source    docs/usage.md:14 at base: "min_length is the shortest word that is counted. The
+          default is 1." The branch does not change that page or mention a new rule. The
+          expected results were set from it before the run.
+Controls  nearby and setting have no word of exactly min_length, so the change should not affect
+          them. They differ only in min_length, and the count went from 2 to 0 on both sides,
+          so the setting took effect on both.
+Identity  Both copies passed the checks below before the build. Each run used the absolute path
+          of the program built in that copy.
 Tests     make test passed on both sides. It has no word of exactly min_length.
-Limits    One task on one machine. Other commands and input encodings were not tested.
-Repeat    Steps 1 to 5 above, with a new scratch path. The full answer repeats the commits, commands and files.
+Limits    One task on one machine. Other commands and input encodings were not tested. An
+          uncommitted README.md was left out. Local main may be behind the remote.
+Missing   The system, make and cc versions were not recorded, so a repeat may use different ones.
 Scratch   /tmp/qa-tally was left in place. Look through it before you remove it.
+
+Repeat    This is a record, not permission. It runs code from both commits, so trust them first.
+          It needs /bin/sh, git, /usr/bin/make, and cc in /usr/bin or /bin. No network.
+Replace these names, and no others, in the commands:
+  REPO      absolute path of a local clone that contains both commits
+  NEW       absolute path outside REPO that does not exist yet (no spaces in either path)
+  SIDE      base, then changed
+  COMMIT    the full commit ID above for SIDE
+  GIT       git -c core.hooksPath=/dev/null -c core.fsmonitor=false
+  ENV       /usr/bin/env -i PATH=/usr/bin:/bin HOME=NEW/SIDE-home TMPDIR=NEW/SIDE-tmp
+            (commands without ENV use your normal environment)
+  RUN, TEXT, LENGTH   main, an old map, 3; nearby, maple river, 3; setting, maple river, 7
+
+Once: mkdir -m 700 NEW
+Then for each SIDE, stopping if the build or a check fails:
+  GIT clone --no-hardlinks --no-checkout --template= REPO NEW/SIDE
+  GIT -C NEW/SIDE checkout --detach COMMIT
+  mkdir NEW/SIDE-home NEW/SIDE-tmp NEW/SIDE-runs
+  GIT -C NEW/SIDE rev-parse HEAD                        # check: prints COMMIT
+  GIT --no-optional-locks -C NEW/SIDE status --short    # check: prints nothing
+  ls NEW/SIDE                                           # check: no bin or build
+  cd NEW/SIDE
+  ENV /usr/bin/make build    # mkdir -p bin, then cc -o bin/tally src/tally.c
+  ENV /usr/bin/make test     # mkdir -p build, then sh tests/run.sh, which runs bin/tally
+                             # on tests/data and writes build/test.log
+  and for each RUN on that SIDE (each \n below writes one LF byte):
+    mkdir NEW/SIDE-runs/RUN
+    cd NEW/SIDE-runs/RUN
+    printf 'TEXT\n' > notes.txt
+    printf 'min_length = LENGTH\n' > tally.toml
+    ENV NEW/SIDE/bin/tally notes.txt
+Compare each exit status and printed number with the table at the top.
 ```
 
 One result covers one task. If it holds on both sides, that does not clear the branch. If both sides fail, or it is not shown which code ran or that both sides had the same valid configuration in the documented place, there is no verdict on the branch. If a documented setting works on the base and stops having its effect on the branch under those same conditions, that is a finding.
