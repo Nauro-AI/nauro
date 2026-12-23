@@ -7,10 +7,12 @@ and are not contained. ``docs/qa-runner.md`` gives the rules, limits and an exam
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
@@ -26,17 +28,7 @@ from pydantic import (
     model_validator,
 )
 
-from qa_review import (
-    MAX_BYTES,
-    Finding,
-    FindingId,
-    Observation,
-    Recheck,
-    Report,
-    ReportError,
-    Revision,
-    parse_report,
-)
+import qa_review
 
 TIMEOUT_SECONDS = 5.0
 MAX_STREAM_BYTES = 64
@@ -103,7 +95,7 @@ class Case:
 
     __pydantic_config__ = STRICT
 
-    id: FindingId
+    id: qa_review.FindingId
     description: Description
     stdin: Stream
     expected_stdout: Stream
@@ -115,7 +107,7 @@ class Target:
 
     __pydantic_config__ = STRICT
 
-    label: Revision
+    label: qa_review.Revision
     executable: Executable
     arguments: tuple[Argument, ...] = ()
 
@@ -152,12 +144,6 @@ class _Completed:
     stderr_size: int
 
 
-def _check_exit_codes_collectable() -> None:
-    """Refuse a caller whose SIGCHLD setting can discard an exit code, which Python reads as 0."""
-    if hasattr(signal, "SIGCHLD") and signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
-        raise PlanError("cannot run: SIGCHLD must have its default handling in this process")
-
-
 def _check_available(target: Target) -> None:
     if not (os.path.isfile(target.executable) and os.access(target.executable, os.X_OK)):
         raise _BlockedError("executable unavailable")
@@ -166,9 +152,62 @@ def _check_available(target: Target) -> None:
             raise _BlockedError("declared input unavailable")
 
 
+def _poll_exit_code(pid: int, seconds: float) -> int | None:
+    """Poll one child for its real exit code, never waiting for any other child."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            collected, status = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError as exc:
+            raise qa_review.ReportError(
+                "a program's exit code was lost, so there is no report"
+            ) from exc
+        if collected:
+            return os.waitstatus_to_exitcode(status)
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.005)
+
+
+def _stop(pid: int) -> None:
+    """Kill a child only if it is still ours to collect, then collect it."""
+    if _poll_exit_code(pid, 0) is None:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+        _poll_exit_code(pid, float("inf"))
+
+
+def _finish_posix(process: subprocess.Popen[bytes], stdin: bytes) -> int:
+    """Collect the exit code here, because ``Popen`` reports a lost one as 0."""
+    process.returncode = -1  # From here on, Popen neither waits for this child nor signals it.
+    try:
+        with contextlib.suppress(BrokenPipeError), process.stdin as pipe:
+            pipe.write(stdin)
+        exit_code = _poll_exit_code(process.pid, TIMEOUT_SECONDS)
+    except qa_review.ReportError:
+        raise
+    except BaseException:
+        _stop(process.pid)
+        raise
+    if exit_code is None:
+        _stop(process.pid)
+        raise _BlockedError("timed out")
+    return exit_code
+
+
+def _finish_windows(process: subprocess.Popen[bytes], stdin: bytes) -> int:
+    with process:
+        try:
+            process.communicate(stdin, timeout=TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            raise _BlockedError("timed out") from exc
+        finally:
+            process.kill()
+    return process.returncode
+
+
 def _run(target: Target, stdin: bytes) -> _Completed:
     """Launch one program without a shell in an empty directory and wait for it."""
-    command = [os.fspath(part) for part in (target.executable, *target.arguments)]
     with (
         tempfile.TemporaryFile() as stdout,
         tempfile.TemporaryFile() as stderr,
@@ -176,7 +215,7 @@ def _run(target: Target, stdin: bytes) -> _Completed:
     ):
         try:
             process = subprocess.Popen(
-                command,
+                [target.executable, *target.arguments],
                 stdin=subprocess.PIPE,
                 stdout=stdout,
                 stderr=stderr,
@@ -186,16 +225,11 @@ def _run(target: Target, stdin: bytes) -> _Completed:
             )
         except OSError as exc:
             raise _BlockedError("could not start") from exc
-        with process:
-            try:
-                process.communicate(stdin, timeout=TIMEOUT_SECONDS)
-            except subprocess.TimeoutExpired as exc:
-                raise _BlockedError("timed out") from exc
-            finally:
-                process.kill()
+        finish = _finish_windows if os.name == "nt" else _finish_posix
+        exit_code = finish(process, stdin)
         stdout.seek(0)
         return _Completed(
-            exit_code=process.returncode,
+            exit_code=exit_code,
             stdout_start=stdout.read(MAX_STREAM_BYTES),
             stdout_size=os.fstat(stdout.fileno()).st_size,
             stderr_size=os.fstat(stderr.fileno()).st_size,
@@ -214,7 +248,7 @@ def _describe_stdout(expected: bytes, result: _Completed) -> str:
     return f"{size} bytes, not equal to expected, first difference at byte {same}"
 
 
-def _judge(expected: bytes, result: _Completed, *, show_stdout: bool) -> Observation:
+def _judge(expected: bytes, result: _Completed, *, show_stdout: bool) -> qa_review.Observation:
     equal = result.stdout_size == len(expected) and result.stdout_start == expected
     met = result.exit_code == 0 and equal and result.stderr_size == 0
     evidence = (
@@ -225,24 +259,24 @@ def _judge(expected: bytes, result: _Completed, *, show_stdout: bool) -> Observa
         shown, size = result.stdout_start, result.stdout_size
         part = f" (first {len(shown)} of {size} bytes, rest omitted)" if size > len(shown) else ""
         evidence += f" Observed stdout{part}: {shown!r}"
-    return Observation(outcome="met" if met else "missed", evidence=evidence)
+    return qa_review.Observation(outcome="met" if met else "missed", evidence=evidence)
 
 
-def _observe(target: Target, case: Case, *, show_stdout: bool) -> Observation:
+def _observe(target: Target, case: Case, *, show_stdout: bool) -> qa_review.Observation:
     try:
         _check_available(target)
         result = _run(target, case.stdin)
     except _BlockedError as exc:
-        return Observation(outcome="blocked", reason=str(exc))
+        return qa_review.Observation(outcome="blocked", reason=str(exc))
     return _judge(case.expected_stdout, result, show_stdout=show_stdout)
 
 
-def _find(plan: _Plan, case: Case) -> Finding:
+def _find(plan: _Plan, case: Case) -> qa_review.Finding:
     targets = [item for item in (plan.base, plan.changed, plan.recheck) if item]
     base, changed, *again = [
         _observe(target, case, show_stdout=plan.show_stdout) for target in targets
     ]
-    return Finding(
+    return qa_review.Finding(
         id=case.id,
         expectation=(
             f"{case.description} Given stdin {case.stdin!r}, "
@@ -250,15 +284,17 @@ def _find(plan: _Plan, case: Case) -> Finding:
         ),
         base=base,
         changed=changed,
-        recheck=Recheck(revision=targets[2].label, **again[0].model_dump()) if again else None,
+        recheck=qa_review.Recheck(revision=targets[2].label, **again[0].model_dump())
+        if again
+        else None,
     )
 
 
-def _serialize(report: Report) -> bytes:
+def _serialize(report: qa_review.Report) -> bytes:
     data = report.model_dump_json(indent=2, exclude_none=True).encode("utf-8") + b"\n"
-    if len(data) > MAX_BYTES:
-        raise ReportError(f"the report is larger than {MAX_BYTES} bytes")
-    parse_report(data)
+    if len(data) > qa_review.MAX_BYTES:
+        raise qa_review.ReportError(f"the report is larger than {qa_review.MAX_BYTES} bytes")
+    qa_review.parse_report(data)
     return data
 
 
@@ -289,8 +325,9 @@ def compare_targets(
         where = ".".join(str(part) for part in error["loc"]) or "plan"
         message = error["msg"].removeprefix("Value error, ")
         raise PlanError(f"invalid plan at {where}: {message}") from exc
-    _check_exit_codes_collectable()
-    report = Report(
+    if hasattr(signal, "SIGCHLD") and signal.getsignal(signal.SIGCHLD) is not signal.SIG_DFL:
+        raise PlanError("cannot run: SIGCHLD must have its default handling in this process")
+    report = qa_review.Report(
         format="experimental-qa-report/1",
         synthetic=plan.synthetic,
         title="Trusted local CLI comparison",
