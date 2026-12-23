@@ -493,6 +493,8 @@ def test_an_interrupt_during_a_run_is_uncertain(bench: Bench) -> None:
         [sys.executable, "-B", SCRIPTS / "qa_check.py", *bench.argv(slow, other, "list")],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        # A test run started in the background can inherit an ignored SIGINT.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
     deadline = time.monotonic() + 60
     while not bench.launches() and time.monotonic() < deadline:
