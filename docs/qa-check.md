@@ -69,7 +69,7 @@ The agent reads your code, and any output it captures, with its usual permission
 
 ## Approve the plan
 
-Before anything runs, you get one plan with the expected result and every command, input, write and cleanup step. Check that:
+Before anything runs, you get one plan with the expected result and every command, input and write, and what happens to the scratch directory. Check that:
 
 - both commits are the ones you mean, and you trust them and everything the build and test commands start
 - the expected result comes from a requirement you agree with, not from what the code prints
@@ -92,7 +92,7 @@ Expected  "2". docs/usage.md:14 at base: "min_length is the shortest word that
           is counted. The default is 1."
 Risk      src/tally.c:31 changed ">=" to ">". No test has a word of exactly min_length.
 
-Step 1 runs once. Steps 2 to 5 run for SIDE=base, then for SIDE=changed. Step 6 runs once.
+Step 1 runs once. Steps 2 to 5 run for SIDE=base, then for SIDE=changed.
 GIT stands for: git -c core.hooksPath=/dev/null -c core.fsmonitor=false
 The full plan writes out every path and command.
 1 Scratch  mkdir -m 700 /tmp/qa-tally (stops if it exists)
@@ -112,21 +112,22 @@ The full plan writes out every path and command.
              run       notes.txt        tally.toml        expected
              main      "an old map\n"   min_length = 3    2
              nearby    "maple river\n"  min_length = 3    2
-             setting   "an old map\n"   min_length = 1    3
-6 Clean up rm -rf /tmp/qa-tally, only if step 1 created it and ls -A /tmp/qa-tally shows
-           nothing but the eight directories from step 2
+             setting   "maple river\n"  min_length = 7    0
+           nearby and setting differ only in min_length, and no word is 3 or 7 letters
+           long, so the suspected defect should not affect them.
+Nothing is deleted. /tmp/qa-tally stays, and the answer says where it is.
 
 Environment for 3 to 5: only PATH=/usr/bin:/bin, HOME=/tmp/qa-tally/SIDE-home and
 TMPDIR=/tmp/qa-tally/SIDE-tmp. The Makefile and tests/run.sh are the same on both sides.
 Network: none. No submodules, content filters or other Git helpers.
 Writes outside /tmp/qa-tally: none expected. This is not a sandbox.
-Do you trust both commits and the Makefile and tests/run.sh steps, and approve 1 to 6?
+Do you trust both commits and the Makefile and tests/run.sh steps, and approve 1 to 5?
 ```
 
 The approval:
 
 ```text
-I trust both commits and what those steps run. I approve 1 to 6 as written.
+I trust both commits and what those steps run. I approve 1 to 5 as written.
 ```
 
 The answer:
@@ -137,16 +138,17 @@ Words of exactly min_length are no longer counted. This supports a regression in
 run       expected   base           changed
 main      2          exit 0, "2"    exit 0, "0"
 nearby    2          exit 0, "2"    exit 0, "2"
-setting   3          exit 0, "3"    exit 0, "3"
+setting   0          exit 0, "0"    exit 0, "0"
 
 Source    docs/usage.md:14 at base. The branch does not change that page or mention a new rule.
 Identity  Step 2 confirmed both commits, clean copies, and no bin/ or build/ before the build.
           Each run used the absolute path of the program built in that copy.
-Config    Changing min_length changed the result on both sides, so the setting took effect.
+Config    From nearby to setting only min_length changed, and the count went from 2 to 0 on
+          both sides, so the setting took effect on both.
 Tests     make test passed on both sides. It has no word of exactly min_length.
 Limits    One task on one machine. Other commands and input encodings were not tested.
-Repeat    Steps 1 to 5 above. The full answer repeats the commits, commands and files.
-Cleanup   /tmp/qa-tally held only this run's files and was removed.
+Repeat    Steps 1 to 5 above, with a new scratch path. The full answer repeats the commits, commands and files.
+Scratch   /tmp/qa-tally was left in place. Look through it before you remove it.
 ```
 
 One result covers one task. If it holds on both sides, that does not clear the branch. If both sides fail, or it is not shown which code ran or that both sides had the same valid configuration in the documented place, there is no verdict on the branch. If a documented setting works on the base and stops having its effect on the branch under those same conditions, that is a finding.
