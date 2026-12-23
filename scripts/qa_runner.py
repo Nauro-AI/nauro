@@ -40,9 +40,7 @@ from qa_review import (
 TIMEOUT_SECONDS = 5.0
 MAX_STREAM_BYTES = 64
 # Windows programs need SYSTEMROOT to start; everywhere else the environment is empty.
-CHILD_ENVIRONMENT = {
-    name: os.environ[name] for name in ("SYSTEMROOT",) if os.name == "nt" and name in os.environ
-}
+CHILD_ENVIRONMENT = {k: v for k, v in os.environ.items() if os.name == "nt" and k == "SYSTEMROOT"}
 STRICT = ConfigDict(
     strict=True, frozen=True, revalidate_instances="always", hide_input_in_errors=True
 )
@@ -69,31 +67,33 @@ def _check_stream(value: Any) -> bytes:
 
 
 def _check_argument(value: Any) -> str | Path:
-    if isinstance(value, Path):
-        if not value.is_absolute():
-            raise ValueError("a path must be absolute")
-    elif type(value) is not str:
-        raise ValueError("an argument is a plain str or a pathlib.Path")
+    """Read a path's text once and keep a plain path, so what is checked is what runs."""
+    text = value.__fspath__() if isinstance(value, Path) else value
+    if type(text) is not str:
+        raise ValueError("an argument must be a plain str or a Path that gives one")
     try:
-        encoded = os.fsencode(value)
+        encoded = os.fsencode(text)
     except UnicodeEncodeError:
         raise ValueError("an argument or path must be encodable") from None
     if b"\0" in encoded:
         raise ValueError("an argument or path must not contain NUL")
-    return value
+    argument = Path(text) if isinstance(value, Path) else text
+    if isinstance(argument, Path) and not argument.is_absolute():
+        raise ValueError("a path must be absolute")
+    return argument
 
 
-def _check_executable(value: Path) -> Path:
-    _check_argument(value)
-    if value.name.rstrip(". ").lower().endswith((".bat", ".cmd")):
+def _check_executable(value: Any) -> str | Path:
+    executable = _check_argument(value)
+    if os.path.basename(executable).rstrip(". ").lower().endswith((".bat", ".cmd")):
         raise ValueError("a batch file needs a shell and cannot be a target")
-    return value
+    return executable
 
 
 Description = Annotated[str, Field(max_length=120), AfterValidator(_check_description)]
 Stream = Annotated[bytes, Field(max_length=MAX_STREAM_BYTES), BeforeValidator(_check_stream)]
 Argument = Annotated[str | InstanceOf[Path], BeforeValidator(_check_argument)]
-Executable = Annotated[InstanceOf[Path], AfterValidator(_check_executable)]
+Executable = Annotated[InstanceOf[Path], BeforeValidator(_check_executable)]
 
 
 @dataclass(frozen=True)

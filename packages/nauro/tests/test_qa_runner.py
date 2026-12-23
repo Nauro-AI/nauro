@@ -57,15 +57,15 @@ if mode == "exit2":
     sys.exit(2)
 """
 
-
-class Folded(bytes):
-    def __eq__(self, other: Any) -> bool:
-        return self.lower() == other.lower()
-
-
+Folded = type("Folded", (bytes,), {"__eq__": lambda self, other: self.lower() == other.lower()})
 needs_sort = pytest.mark.skipif(
     sys.platform not in ("linux", "darwin"), reason="/usr/bin/sort is only expected there"
 )
+
+
+def _path_giving(text: Any) -> Path:
+    """Build a path that is absolute itself but gives the system something else."""
+    return type("Giving", (type(PYTHON),), {"__fspath__": lambda self: text})(PYTHON)
 
 
 @pytest.fixture(autouse=True)
@@ -218,9 +218,7 @@ def test_completed_programs_miss(runner: Any, target: Any, mode: str, evidence: 
     assert (omission in item.changed.evidence) == (mode == "flood")
 
 
-def test_blocked_and_missed_outcomes_stay_distinct(
-    runner: Any, target: Any, tmp_path: Path
-) -> None:
+def test_blocked_and_missed_stay_distinct(runner: Any, target: Any, tmp_path: Path) -> None:
     missing, plain = tmp_path / f"{PRIVATE}-missing", tmp_path / f"{PRIVATE}-plain"
     plain.write_text("not executable", encoding="utf-8")
     plain.chmod(0o600)
@@ -246,9 +244,7 @@ def test_blocked_and_missed_outcomes_stay_distinct(
     assert (item.recheck.outcome, item.recheck.reason) == ("blocked", "declared input unavailable")
 
 
-def test_timeout_blocks_one_observation_and_continues(
-    runner: Any, target: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_timeout_blocks_one_case_and_continues(runner: Any, target: Any, monkeypatch: Any) -> None:
     monkeypatch.setattr(runner, "TIMEOUT_SECONDS", 2.0)
     cases = (
         runner.Case("slow", "The child answers.", b"sleep", b"ok\n"),
@@ -292,10 +288,14 @@ def test_bytes_and_arguments_arrive_literally(runner: Any, target: Any) -> None:
         ("base", {"label": "again"}, "target labels must differ"),
         ("base", {"executable": Path("sort")}, "base.executable: a path must be absolute"),
         ("base", {"executable": PYTHON.with_name("RUN.Cmd")}, "a batch file needs a shell"),
+        ("base", {"executable": _path_giving("sort")}, "base.executable: a path must be absolute"),
+        ("base", {"executable": _path_giving(1)}, "base.executable: an argument must be a plain"),
+        ("base", {"arguments": (_path_giving("a.py"),)}, "arguments.0: a path must be absolute"),
+        ("base", {"arguments": (_path_giving(b"/a"),)}, "arguments.0: an argument must be a plain"),
         ("base", {"arguments": "-r"}, "base.arguments: Input should be a valid tuple"),
         ("base", {"arguments": (Path("child.py"),)}, "arguments.0: a path must be absolute"),
         ("base", {"arguments": ("a\0b",)}, "arguments.0: an argument or path must not contain NUL"),
-        ("base", {"arguments": (1,)}, "arguments.0: an argument is a plain str or a pathlib.Path"),
+        ("base", {"arguments": (1,)}, "arguments.0: an argument must be a plain str"),
     ],
 )
 def test_invalid_plans_launch_nothing(
