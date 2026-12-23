@@ -695,20 +695,48 @@ def _extract_list_items(text: str) -> list[str]:
     return items
 
 
+_OPEN_WORK_PROGRESS_HEADINGS = frozenset(
+    {
+        "what's left to build",
+        "what's left",
+        "what is left to build",
+        "what is left",
+        "known issues",
+        "in progress",
+        "next steps",
+    }
+)
+
+
+def _progress_heading_hides_plain_bullets(line: str) -> bool:
+    """True when an h2 heading names a section whose plain bullets are not imported."""
+    heading = line[3:].strip().rstrip(":").strip().replace("\u2019", "'").lower()
+    return heading in _OPEN_WORK_PROGRESS_HEADINGS
+
+
 def _import_progress(content: str) -> list[str]:
     """Pure parser for ``- ``/``* `` list items in progress.md content; composition
-    into a state delta lives in ``_import_memory_bank``."""
+    into a state delta lives in ``_import_memory_bank``.
+    """
     items: list[str] = []
+    skip_plain_bullets = False
     for line in content.split("\n"):
+        if line.startswith("## "):
+            skip_plain_bullets = _progress_heading_hides_plain_bullets(line)
+            continue
         stripped = line.strip()
-        if stripped.startswith(("- ", "* ")):
-            item = stripped[2:].strip()
-            if item.startswith("[ ] "):
-                continue
-            if item.startswith(("[x] ", "[X] ")):
-                item = item[4:].strip()
-            if item:
-                items.append(item)
+        if not stripped.startswith(("- ", "* ")):
+            continue
+        item = stripped[2:].strip()
+        if item.startswith("[ ] "):
+            continue
+        is_checked = item.startswith(("[x] ", "[X] "))
+        if is_checked:
+            item = item[4:].strip()
+        if skip_plain_bullets and not is_checked:
+            continue
+        if item:
+            items.append(item)
     return items
 
 

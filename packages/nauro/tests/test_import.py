@@ -549,6 +549,106 @@ def test_import_progress_checked_and_unchecked_end_to_end(tmp_path: Path, scaffo
     assert "Tax reports" not in state_text
 
 
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "What's left to build",
+        "What's left",
+        "What is left to build",
+        "What is left",
+        "Known issues",
+        "In progress",
+        "Next steps",
+        "KNOWN ISSUES:",
+        "What\u2019s left to build",
+        "WHAT\u2019S LEFT:",
+    ],
+)
+def test_import_progress_skips_plain_bullets_under_open_work_headings(heading: str):
+    content = f"# Progress\n\n## {heading}\n\n- Open item\n* Also open\n"
+
+    assert _import_progress(content) == []
+
+
+def test_memory_bank_import_leaves_open_work_out_of_recently_completed(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    mb = tmp_path / "mb"
+    mb.mkdir()
+    (mb / "projectBrief.md").write_text("# Project Brief\n\nInvoicing app.\n")
+    (mb / "progress.md").write_text(
+        "# Progress\n\n"
+        "## What works\n\n"
+        "- Invoice PDFs\n\n"
+        "## What's left to build\n\n"
+        "- Dunning emails\n\n"
+        "## Known issues\n\n"
+        "- Totals are off by a cent\n"
+    )
+
+    result = runner.invoke(app, ["import", "--memory-bank", str(mb)])
+
+    assert result.exit_code == 0, result.output
+    assert "1 progress item(s) imported" in result.output
+    state_current = (store / "state_current.md").read_text()
+    assert "## Recently completed" in state_current
+    assert "- Invoice PDFs" in state_current
+    assert "Dunning emails" not in state_current
+    assert "Totals are off by a cent" not in state_current
+
+
+def test_import_progress_imports_checked_items_inside_open_work_sections():
+    content = (
+        "# Progress\n\n"
+        "## What's left to build\n\n"
+        "- [x] Done thing\n"
+        "- [X] Another done thing\n"
+        "- [ ] Still open\n"
+    )
+
+    assert _import_progress(content) == ["Done thing", "Another done thing"]
+
+
+def test_import_progress_skips_star_bullets_and_nested_subsections_then_resumes():
+    content = (
+        "# Progress\n\n"
+        "- Loose item\n\n"
+        "## Current status\n\n"
+        "- Status item\n\n"
+        "## In progress\n\n"
+        "- Plain item\n"
+        "* Star item\n"
+        "### Subsection\n\n"
+        "- Nested plain item\n"
+        "- [x] Nested checked item\n\n"
+        "## What works\n\n"
+        "- Back to imported\n"
+    )
+
+    assert _import_progress(content) == [
+        "Loose item",
+        "Status item",
+        "Nested checked item",
+        "Back to imported",
+    ]
+
+
+def test_import_progress_all_open_items_adds_no_recently_completed(
+    tmp_path: Path, scaffolded_store: Path
+):
+    mb = _mb_with(
+        tmp_path,
+        ".context_open_only",
+        **{"progress.md": "# Progress\n\n## Next steps\n\n- Ship it\n"},
+    )
+
+    counts = _import_memory_bank(mb, scaffolded_store)
+
+    assert counts["progress_items"] == 0
+    assert "## Recently completed" not in (scaffolded_store / "state_current.md").read_text()
+
+
 # ===========================================================================
 # ADR import tests
 # ===========================================================================
