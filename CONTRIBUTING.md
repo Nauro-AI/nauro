@@ -8,6 +8,7 @@ Thanks for helping. Nauro is maintained by one person, so this guide tries to sa
 - For a bug that is not filed yet, open an issue with the bug form first. For anything larger than a small fix, open an issue and agree on an approach before you write code.
 - Some areas always need an issue first. See [What needs an issue first](#what-needs-an-issue-first).
 - Report security problems privately, never in a public issue. See [SECURITY.md](SECURITY.md).
+- Not sure how something works, or whether it is a bug? Ask in [Q&A](https://github.com/Nauro-AI/nauro/discussions/categories/q-a). If a reply answers your question, mark it as the answer so others can find it.
 
 ## Prerequisites
 
