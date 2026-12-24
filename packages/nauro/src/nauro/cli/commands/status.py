@@ -440,7 +440,8 @@ def _skill_artifacts(
             claude=opt_in_claude.value, codex=opt_in_codex.value, cursor=opt_in_cursor.value
         ),
         legacy_codex_skills=sum(legacy.value),
-        qa_check_left_alone=QaStanding.LEFT_ALONE in {qa_claude, qa_codex},
+        qa_check_left_alone=bool(qa_check.blockers)
+        or QaStanding.LEFT_ALONE in {qa_claude, qa_codex},
     )
     return _Probe(
         artifacts,
@@ -690,11 +691,16 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
             "migrate with 'nauro setup all --with-skills' or remove manually",
             failures,
         )
+    left_alone = (
+        "; it will leave qa-check as it is and say why" if skills.qa_check_left_alone else ""
+    )
     if core.stale or opt_in.stale:
-        remedy = "nauro setup all --with-skills" if opt_in.stale else "nauro setup all"
+        remedy = "nauro setup all'"
+        if opt_in.stale:
+            remedy = f"nauro setup all --with-skills'{left_alone}"
         return _broken_line(
             f"  Skills        BROKEN - {_surface_detail(core, opt_in)}; installed Nauro "
-            f"skill files differ from this release; run '{remedy}'",
+            f"skill files differ from this release; run '{remedy}",
             failures,
         )
     if failures:
@@ -711,9 +717,6 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
             "'nauro setup all --with-skills' adds them)"
         )
     if not opt_in.fully_current:
-        left_alone = (
-            "; it will leave qa-check as it is and say why" if skills.qa_check_left_alone else ""
-        )
         return (
             f"  Skills        partial ({_surface_detail(core, opt_in)}) - "
             f"run 'nauro setup all --with-skills'{left_alone}"

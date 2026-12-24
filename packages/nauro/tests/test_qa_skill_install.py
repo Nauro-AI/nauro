@@ -585,6 +585,20 @@ def test_a_sibling_in_another_letter_case_counts_as_a_copy(tmp_path, home, repo,
     assert f"  Skills        partial (Claude 5/6; Codex 6/6) - {LEFT_ALONE}" in status
 
 
+def test_status_does_not_promise_a_refresh_that_a_doubt_would_stop(repo, dests):
+    write_recorded(dests[0], OLDER, OLDER)
+    link = repo / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(repo / "absent.md")
+
+    row = next(line for line in run("status", "--no-probe").output.splitlines() if "Skills" in line)
+
+    assert row.startswith("  Skills        BROKEN - ")
+    assert row.endswith(f"differ from this release; {LEFT_ALONE}")
+    assert "nothing changed for Claude Code: a known skills path is a link" in run(*INSTALL).output
+    assert tree(dests[0]).keys() == {RECORD, *OLDER}
+
+
 def test_a_copy_added_beside_nauros_stops_updates_and_shows_in_status(tmp_path, repo, dests):
     assert run(*INSTALL).exit_code == 0
     copy = repo / ".claude" / "skills" / "qa-check"
@@ -623,8 +637,20 @@ def second(tmp_path, monkeypatch, repo) -> Path:
     return second
 
 
-def test_a_link_in_another_registered_project_stops_the_install(tmp_path, repo, second, dests):
-    link = repo / ".agents" / "skills" / "qa-check" / "SKILL.md"
+OTHER_SPELLINGS = pytest.mark.parametrize("name", ["qa-check", "QA-Check"])
+
+
+def needs_exact_names(name: str, folder: Path) -> None:
+    if name != "qa-check" and folds_case(folder):
+        pytest.skip("needs a volume that tells letter cases apart")
+
+
+@OTHER_SPELLINGS
+def test_a_link_in_another_registered_project_stops_the_install(
+    name, tmp_path, repo, second, dests
+):
+    needs_exact_names(name, tmp_path)
+    link = repo / ".agents" / "skills" / name / "SKILL.md"
     link.parent.mkdir(parents=True)
     link.symlink_to(dests[0] / "SKILL.md")
     before = qa_tree(tmp_path)
@@ -642,10 +668,12 @@ def test_a_link_in_another_registered_project_stops_the_install(tmp_path, repo, 
     ]
 
 
+@OTHER_SPELLINGS
 def test_a_copy_in_another_registered_project_blocks_a_second_one_unread(
-    tmp_path, repo, second, dests
+    name, tmp_path, repo, second, dests
 ):
-    copy = repo / ".claude" / "skills" / "qa-check"
+    needs_exact_names(name, tmp_path)
+    copy = repo / ".claude" / "skills" / name
     shutil.copytree(STANDALONE, copy)
     shutil.copytree(STANDALONE, repo / ".agents" / "skills" / "QA-Check-notes")
     before = qa_tree(tmp_path)
@@ -666,21 +694,76 @@ def test_a_copy_in_another_registered_project_blocks_a_second_one_unread(
     assert LEFT_ALONE not in status
 
 
-def test_a_registry_that_cannot_name_other_projects_repositories_stops_the_install(
-    tmp_path, repo, dests
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"name": "broken", "mode": "cloud"},
+        {"name": "broken", "mode": "local", "repo_paths": ["/x\x00y"]},
+        {"name": "broken", "mode": "local", "repo_paths": ["relative/repo"]},
+        "not an entry",
+    ],
+    ids=["invalid-entry", "path-with-a-null", "relative-path", "not-an-entry"],
+)
+def test_a_registry_that_cannot_name_other_projects_repositories_stops_only_qa_check(
+    entry, tmp_path, home, repo, dests
 ):
     registry = json.loads(registry_file().read_text(encoding="utf-8"))
-    registry["projects"]["01BROKEN0000000000000000000"] = {"name": "broken", "mode": "cloud"}
+    registry["projects"]["01BROKEN0000000000000000000"] = entry
     registry_file().write_text(json.dumps(registry), encoding="utf-8")
 
     result = run(*INSTALL)
 
+    assert result.exit_code == 0, result.output
     assert qa_tree(tmp_path) == {}
     assert [line.split(". ")[0] for line in qa_lines(result)] == [
-        f"  qa-check: nothing changed for {client}: a known location could not be inspected "
-        f"({registry_file()})"
+        f"  qa-check: nothing changed for {client}: the registry does not reliably name other "
+        f"projects' repositories ({registry_file()})"
         for client in ("Claude Code", "Codex")
     ]
+    for name in OPT_IN_SKILL_NAMES:
+        assert (dests[0].parent / name / "SKILL.md").is_file()
+        assert (dests[1].parent / name / "SKILL.md").is_file()
+
+
+def _moved(tmp_path: Path, repo: Path) -> Path:
+    return repo.rename(tmp_path / "moved")
+
+
+def _second_checkout(tmp_path: Path, repo: Path) -> Path:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    git_init(checkout)
+    shutil.copytree(repo / ".nauro", checkout / ".nauro")
+    return checkout
+
+
+@pytest.mark.parametrize("unregistered", [_moved, _second_checkout], ids=lambda f: f.__name__)
+@pytest.mark.parametrize("command", ["adopt --repo from outside", "setup all inside"])
+def test_the_checkout_the_command_runs_for_is_inspected_when_the_registry_lacks_it(
+    unregistered, command, tmp_path, monkeypatch, repo, dests
+):
+    monkeypatch.chdir(tmp_path)
+    checkout = unregistered(tmp_path, repo)
+    link = checkout / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(dests[0] / "SKILL.md")
+    before = qa_tree(tmp_path)
+
+    if command.startswith("adopt"):
+        result = run("adopt", "--repo", str(checkout), "--with-skills")
+    else:
+        monkeypatch.chdir(checkout)
+        result = run(*INSTALL)
+
+    assert qa_tree(tmp_path) == before
+    assert not link.exists()
+    assert [line.split(": ")[1] for line in qa_lines(result)] == [
+        "nothing changed for Claude Code",
+        "nothing changed for Codex",
+    ]
+    assert all(
+        f"a known skills path is a link or junction ({link})" in line for line in qa_lines(result)
+    )
 
 
 # ── layouts Nauro declines to judge ─────────────────────────────────────────

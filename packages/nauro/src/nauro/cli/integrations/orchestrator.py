@@ -55,6 +55,7 @@ from nauro.setup.outcomes import (
 from nauro.store.home import registry_file
 from nauro.store.local_files import UnreadableFileError
 from nauro.store.registry import StoreBindingError, get_project_entry_v2, get_repo_paths
+from nauro.store.repo_config import find_repo_config
 from nauro.store.resolution import resolve_from_cwd
 from nauro.sync.generation_guidance import check_guidance_available
 from nauro.templates.agents_md import remove_generated_agents_md
@@ -273,6 +274,7 @@ _QA_CHECK_BLOCKERS = {
     QaFindingKind.LINK: "a known skills path is a link or junction",
     QaFindingKind.UNREADABLE: "a known location could not be inspected",
     QaFindingKind.SHARED: "known skills folders overlap",
+    QaFindingKind.REGISTRY: "the registry does not reliably name other projects' repositories",
 }
 
 
@@ -308,22 +310,36 @@ def _qa_check_advice(finding: QaFinding, client: QaClient, folder: Path, *, remo
     )
 
 
-def _qa_check_survey(project_repos: list[Path], current_project_key: str | None) -> QaSurvey:
-    """Inspect this project's places and the two known folders of every other registered repo.
-    A registry that cannot name those repositories stops every user-wide ``qa-check`` change.
-    """
+def _other_projects_repos(current_project_key: str | None) -> list[Path] | None:
+    """Repositories the registry lists for other projects, or None when it cannot name them."""
     keys = _registered_project_keys()
     try:
         others = sorted((keys or set()) - {current_project_key})
         entries = [get_project_entry_v2(key) for key in others]
     except StoreBindingError:
-        keys, entries = None, []
-    repos = [Path(path) for entry in entries if entry is not None for path in entry.repo_paths]
-    survey = survey_qa_check_places(project_repos, repos)
-    if keys is not None:
+        return None
+    paths = [path for entry in entries if entry is not None for path in entry.repo_paths]
+    if keys is None or any("\0" in path or not Path(path).is_absolute() for path in paths):
+        return None
+    return [Path(path) for path in paths]
+
+
+def _qa_check_survey(
+    project_repos: list[Path], current_project_key: str | None, checkout: Path | None
+) -> QaSurvey:
+    """Inspect this project's places, the checkout the command runs for, and the two known
+    folders of every other registered repository. A registry that cannot name those
+    repositories stops every user-wide ``qa-check`` change."""
+    mine = list(project_repos)
+    config = find_repo_config(checkout) if checkout is not None else None
+    if config is not None and config.parents[1] not in mine:
+        mine.append(config.parents[1])
+    others = _other_projects_repos(current_project_key)
+    survey = survey_qa_check_places(mine, others or [])
+    if others is not None:
         return survey
-    unread = QaFinding(QaFindingKind.UNREADABLE, (registry_file(),))
-    return replace(survey, blockers=(*survey.blockers, unread))
+    unnamed = QaFinding(QaFindingKind.REGISTRY, (registry_file(),))
+    return replace(survey, blockers=(*survey.blockers, unnamed))
 
 
 def _qa_check_lines(
@@ -540,10 +556,11 @@ def setup_all_surfaces(
     with_skills: bool = False,
     with_hooks: bool = False,
     clear_user_scope_override: bool | None = None,
+    qa_checkout: Path | None = None,
 ) -> list[ArtifactOutcome]:
     """Wire/unwire MCP/skills per ``remove`` for Claude Code, Cursor (on add only when its
     configuration is found), Codex. AGENTS.md regen on add: ``current_project_key``+``store_path``.
-    Multi-repo un-adopt passes ``clear_user_scope_override=False`` (default: project-granular)."""
+    Multi-repo un-adopt passes ``clear_user_scope_override=False``; ``qa_checkout``: qa-check."""
     if not remove and store_path is not None:
         check_guidance_available(store_path)
     wire_cursor = remove or cursor_configuration_found(project_repos)
@@ -553,7 +570,9 @@ def setup_all_surfaces(
         else clear_user_scope_override is not False
     )
     # Both clients act on one inspection made before either of them writes.
-    qa_check = _qa_check_survey(project_repos, current_project_key) if with_skills else None
+    qa_check = None
+    if with_skills:
+        qa_check = _qa_check_survey(project_repos, current_project_key, qa_checkout)
 
     outcomes: list[ArtifactOutcome] = []
     outcomes.extend(

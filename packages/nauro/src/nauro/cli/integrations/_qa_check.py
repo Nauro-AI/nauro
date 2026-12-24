@@ -8,7 +8,7 @@ folder's file number and each file's digest. The folder is Nauro's only while it
 those two files as recorded. A missing file may be the user's deletion, so an incomplete folder
 is left alone like any other copy, and a failed write removes only what that run created.
 In another registered project only the two known folders are checked, for a link, an overlap
-or anything inside, and nothing in them is read.
+or anything inside under any letter case of the name, and nothing in them is read.
 """
 
 from __future__ import annotations
@@ -63,6 +63,7 @@ class QaFindingKind(Enum):
     LINK = auto()
     UNREADABLE = auto()
     SHARED = auto()
+    REGISTRY = auto()
     EXISTING_COPY = auto()
     NOT_NAUROS = auto()
     IN_USE = auto()
@@ -247,7 +248,7 @@ def _anchored(place: QaPlace) -> Path:
 
 def _other_spellings(place: QaPlace, folder: Path) -> list[QaPlace]:
     """Entries beside ``folder`` that spell the skill's name in another case."""
-    if place.name != QA_SKILL_NAME or place.other_project:
+    if place.name != QA_SKILL_NAME:
         return []
     try:
         names = sorted(_entries(folder.parent))
@@ -335,7 +336,7 @@ def survey_qa_check(places: Sequence[QaPlace]) -> QaSurvey:
                 doubts[QaFindingKind.LINK].append((place.client, link))
         except _DanglingError as dangling:
             doubts[QaFindingKind.LINK].append((place.client, dangling.args[0]))
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, ValueError):
             doubts[QaFindingKind.UNREADABLE].append((place.client, place.shown))
     doubts[QaFindingKind.SHARED] = [(place.client, place.shown) for place in _overlaps(seen)]
     mine = [found for found in seen if found.repo is not None and not found.place.other_project]
