@@ -30,7 +30,7 @@ def _version_callback(value: bool) -> None:
 app = typer.Typer(
     name="nauro",
     help=(
-        "Decision system for software built with AI. Keep your project's direction "
+        "Help coding agents build what you decided. Keep your project's direction "
         "in human hands as agents do more of the work."
     ),
     # Click's raw paragraph keeps the path copyable even in a narrow terminal.
@@ -52,7 +52,7 @@ def main(
         help="Show version and exit.",
     ),
 ) -> None:
-    """Decision system for software built with AI. Keep your project's direction
+    """Help coding agents build what you decided. Keep your project's direction
     in human hands as agents do more of the work.
     """
 
