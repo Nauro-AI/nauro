@@ -49,7 +49,7 @@ https://github.com/user-attachments/assets/e23d3d7f-2d5b-4ce4-be18-fcaff74e7973
 uv tool install nauro
 ```
 
-[Install uv](https://docs.astral.sh/uv/getting-started/installation/), or `pipx install nauro` (Python 3.11+). With 3.10, uv installs the older 1.23.5; run `uv tool install --python 3.11 nauro`.
+[Get uv](https://docs.astral.sh/uv/getting-started/installation/) or `pipx install nauro` (Python 3.11+). If uv installs 1.23.5 (Python 3.10), upgrade with `uv tool install --python 3.11 nauro`.
 
 ## Try the demo (optional)
 
