@@ -36,7 +36,7 @@ All files are freeform markdown. No database. No JSON for content — JSON only 
 Principal commands (run `nauro --help` for the full surface):
 
 - `nauro init <name>` — register a new project in `~/.nauro/`, scaffold the store, associate repo paths
-- `nauro adopt` — adopt an existing repo: register it, wire MCP across surfaces, install the `/nauro-adopt` skill (`--with-skills` adds the four opt-in skills; `--with-subagents` adds the five bundled subagents)
+- `nauro adopt` — adopt an existing repo: register it, wire MCP across surfaces, install the `/nauro-adopt` skill (`--with-skills` adds the four opt-in skills, plus the standalone `qa-check` skill for Claude Code and Codex; `--with-subagents` adds the five bundled subagents)
 - `nauro attach <project_id>` — associate the current repo with an existing cloud project (`--generation` installs an initial generation replica)
 - `nauro reconnect` — connect or recover the project already named by this repository's `.nauro/config.json`
 - `nauro link` — promote a local-only project to cloud

@@ -22,6 +22,7 @@ from nauro.constants import (
     REPO_CONFIG_MODE_CLOUD,
     REPO_CONFIG_MODE_LOCAL,
 )
+from nauro.store.home import registry_file
 from nauro.store.registry import (
     get_project_v2,
     rename_project_id_v2,
@@ -85,7 +86,7 @@ def link(
     if get_project_v2(local_id) is None:
         typer.echo(
             f"Local project id {local_id!r} is not in the v2 registry. "
-            "Did you migrate ~/.nauro/registry.json?",
+            f"Did you migrate {registry_file()}?",
             err=True,
         )
         raise typer.Exit(code=1)

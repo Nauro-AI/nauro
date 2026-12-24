@@ -1,0 +1,38 @@
+{
+  "format": "experimental-qa-report/1",
+  "synthetic": true,
+  "title": "Synthetic example: parcel shipping quotes",
+  "base_revision": "shipping-base",
+  "changed_revision": "shipping-change",
+  "findings": [
+    {
+      "id": "parcel-price",
+      "expectation": "A 500 g parcel costs $5 to ship.",
+      "base": {
+        "outcome": "met",
+        "evidence": "Quote for a 500 g parcel: $5."
+      },
+      "changed": {
+        "outcome": "missed",
+        "evidence": "Quote for a 500 g parcel: $8."
+      },
+      "recheck": {
+        "revision": "shipping-repair",
+        "outcome": "met",
+        "evidence": "Quote for a 500 g parcel: $5."
+      }
+    },
+    {
+      "id": "carrier-pickup",
+      "expectation": "A carrier pickup can be booked for the next working day.",
+      "base": {
+        "outcome": "met",
+        "evidence": "Pickup booked for the next working day."
+      },
+      "changed": {
+        "outcome": "blocked",
+        "reason": "The carrier test service was unavailable, so no pickup could be attempted."
+      }
+    }
+  ]
+}

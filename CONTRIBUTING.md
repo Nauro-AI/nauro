@@ -138,7 +138,7 @@ Better error text and new tests around these areas are welcome. Changes to their
 - **Plain ASCII hyphens** in CLI output and docs. No em-dashes.
 - **The minimum Python version is 3.11** for both packages.
 - **Skill files:** the copies under `.claude/`, `.agents/` and `.cursor/` are generated. Edit the source under `packages/nauro/src/nauro/skills/`; if the skill drift test fails, it prints the command that re-renders each copy.
-- **Standalone skills:** `skills/` holds hand-written skills that work without Nauro. They are edited in place, and they are not rendered or shipped in the package.
+- **Standalone skills:** `skills/` holds hand-written skills that work without Nauro. They are edited in place and are not rendered. Only `qa-check` ships in the package, as an exact copy. After you edit `skills/qa-check/`, refresh the copy from the repository root with `rm -rf packages/nauro/src/nauro/skills/qa-check && cp -R skills/qa-check packages/nauro/src/nauro/skills/qa-check`. Never edit the copy.
 
 ## Pull requests
 

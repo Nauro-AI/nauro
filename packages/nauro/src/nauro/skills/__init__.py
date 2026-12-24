@@ -310,6 +310,20 @@ def load_interview_body() -> str:
     return _load_template("interview_body.md")
 
 
+# ``qa-check/`` is a byte copy of the standalone skill at the repository root, not a template.
+QA_CHECK_SKILL_FILE = "SKILL.md"
+QA_CHECK_POLICY_FILE = "agents/openai.yaml"
+
+
+def load_qa_check_files() -> dict[str, bytes]:
+    """Return the packaged ``qa-check`` files by relative path, invocation policy first."""
+    root = resources.files(__package__).joinpath("qa-check")
+    return {
+        rel: root.joinpath(*rel.split("/")).read_bytes()
+        for rel in (QA_CHECK_POLICY_FILE, QA_CHECK_SKILL_FILE)
+    }
+
+
 @dataclass(frozen=True)
 class _Skill:
     """One bundled skill: its description, per-surface overrides, and body loader."""
@@ -355,12 +369,15 @@ def render_skill(surface: str, skill_name: str) -> str:
 
 
 __all__ = [
+    "QA_CHECK_POLICY_FILE",
+    "QA_CHECK_SKILL_FILE",
     "SKILL_DESCRIPTIONS",
     "SkillName",
     "load_adopt_body",
     "load_context_body",
     "load_interview_body",
     "load_loop_body",
+    "load_qa_check_files",
     "load_ship_task_body",
     "render_skill",
 ]

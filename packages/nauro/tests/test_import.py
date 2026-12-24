@@ -549,6 +549,106 @@ def test_import_progress_checked_and_unchecked_end_to_end(tmp_path: Path, scaffo
     assert "Tax reports" not in state_text
 
 
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "What's left to build",
+        "What's left",
+        "What is left to build",
+        "What is left",
+        "Known issues",
+        "In progress",
+        "Next steps",
+        "KNOWN ISSUES:",
+        "What\u2019s left to build",
+        "WHAT\u2019S LEFT:",
+    ],
+)
+def test_import_progress_skips_plain_bullets_under_open_work_headings(heading: str):
+    content = f"# Progress\n\n## {heading}\n\n- Open item\n* Also open\n"
+
+    assert _import_progress(content) == []
+
+
+def test_memory_bank_import_leaves_open_work_out_of_recently_completed(tmp_path: Path, monkeypatch):
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    mb = tmp_path / "mb"
+    mb.mkdir()
+    (mb / "projectBrief.md").write_text("# Project Brief\n\nInvoicing app.\n")
+    (mb / "progress.md").write_text(
+        "# Progress\n\n"
+        "## What works\n\n"
+        "- Invoice PDFs\n\n"
+        "## What's left to build\n\n"
+        "- Dunning emails\n\n"
+        "## Known issues\n\n"
+        "- Totals are off by a cent\n"
+    )
+
+    result = runner.invoke(app, ["import", "--memory-bank", str(mb)])
+
+    assert result.exit_code == 0, result.output
+    assert "1 progress item(s) imported" in result.output
+    state_current = (store / "state_current.md").read_text()
+    assert "## Recently completed" in state_current
+    assert "- Invoice PDFs" in state_current
+    assert "Dunning emails" not in state_current
+    assert "Totals are off by a cent" not in state_current
+
+
+def test_import_progress_imports_checked_items_inside_open_work_sections():
+    content = (
+        "# Progress\n\n"
+        "## What's left to build\n\n"
+        "- [x] Done thing\n"
+        "- [X] Another done thing\n"
+        "- [ ] Still open\n"
+    )
+
+    assert _import_progress(content) == ["Done thing", "Another done thing"]
+
+
+def test_import_progress_skips_star_bullets_and_nested_subsections_then_resumes():
+    content = (
+        "# Progress\n\n"
+        "- Loose item\n\n"
+        "## Current status\n\n"
+        "- Status item\n\n"
+        "## In progress\n\n"
+        "- Plain item\n"
+        "* Star item\n"
+        "### Subsection\n\n"
+        "- Nested plain item\n"
+        "- [x] Nested checked item\n\n"
+        "## What works\n\n"
+        "- Back to imported\n"
+    )
+
+    assert _import_progress(content) == [
+        "Loose item",
+        "Status item",
+        "Nested checked item",
+        "Back to imported",
+    ]
+
+
+def test_import_progress_all_open_items_adds_no_recently_completed(
+    tmp_path: Path, scaffolded_store: Path
+):
+    mb = _mb_with(
+        tmp_path,
+        ".context_open_only",
+        **{"progress.md": "# Progress\n\n## Next steps\n\n- Ship it\n"},
+    )
+
+    counts = _import_memory_bank(mb, scaffolded_store)
+
+    assert counts["progress_items"] == 0
+    assert "## Recently completed" not in (scaffolded_store / "state_current.md").read_text()
+
+
 # ===========================================================================
 # ADR import tests
 # ===========================================================================
@@ -1244,6 +1344,122 @@ def test_import_adr_replaced_note_stays_above_the_ignored_files_list(tmp_path: P
     assert lines.index("    - README.md") > replaced
 
 
+def test_import_adr_warns_on_unclosed_code_fence(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-install-tools.md").write_bytes(
+        b"# Install tools with make\n\n## Decision\n\nRun:\n\n"
+        b"```sh\n## install the tools\nmake tools\n```\n\nNever install them by hand.\n"
+    )
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    note = (
+        "    - 0001-install-tools.md: Context or Decision ends inside a code block, "
+        "text may be missing"
+    )
+    assert note in lines
+    assert lines.index(note) > lines.index("  1 ADR(s) imported")
+    assert lines.index(note) < lines.index("  0 ADR(s) skipped")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "## Decision\n\n~~~sh\n## comment\nmake\n~~~\n",
+        "## Context\n\n```sh\n## cut here\n```\n\n## Decision\n\n```sh\nok\n```\n",
+        "## Context and Problem Statement\n\n```sh\n## cut here\n```\n\n"
+        "## Decision Outcome\n\nUse make.\n",
+        "## Decision\r\n\r\n```sh\r\n## crlf comment\r\nmake\r\n```\r\n",
+        "## Decision\n\n```sh\nnever closed\n",
+    ],
+)
+def test_import_adr_unclosed_fence_variants(tmp_path: Path, monkeypatch, body: str):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-var.md").write_bytes(f"# Variant\n\n{body}".encode())
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    assert "Context or Decision ends inside a code block, text may be missing" in result.output
+
+
+def test_import_adr_closed_and_skipped_fences_stay_quiet(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-nested.md").write_text(
+        "# Nested fence\n\n## Decision\n\n````md\n```\ninner\n````\n",
+        encoding="utf-8",
+    )
+    first = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert first.exit_code == 0, first.output
+    assert "ends inside a code block" not in first.output
+
+    # Re-importing a skipped ADR with an unclosed fence prints no warning.
+    (adr_dir / "0001-nested.md").write_text(
+        "# Nested fence\n\n## Decision\n\n```sh\n## cut\n```\n",
+        encoding="utf-8",
+    )
+    second = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert second.exit_code == 0, second.output
+    assert "ends inside a code block" not in second.output
+
+
+def test_import_adr_unclosed_fence_and_invalid_utf8_both_reported(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-both.md").write_bytes(
+        b"# Caf\xe9 setup\n\n## Decision\n\n```sh\n## cut\n```\n"
+    )
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    assert "0001-both.md: not valid UTF-8, some characters were replaced" in result.output
+    assert (
+        "0001-both.md: Context or Decision ends inside a code block, text may be missing"
+        in result.output
+    )
+
+
+def test_import_adr_unclosed_fence_stored_bytes_unchanged(scaffolded_store: Path, tmp_path: Path):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-install-tools.md").write_bytes(
+        b"# Install tools with make\n\n## Decision\n\nRun:\n\n"
+        b"```sh\n## install the tools\nmake tools\n```\n\nNever install them by hand.\n"
+    )
+    module = sys.modules["nauro_core.operations.propose_decision"]
+    with patch.object(module, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2025, 1, 2, tzinfo=timezone.utc)
+        counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 1
+    assert counts["_unclosed_fence_files"] == ["0001-install-tools.md"]
+    expected = (
+        "---\ndate: 2025-01-02\nversion: 1\n"
+        "status: active\nconfidence: medium\n"
+        "decision_type: null\nreversibility: null\nsource: null\n"
+        "files_affected: []\nsupersedes: null\n"
+        "superseded_by: null\n---\n\n# 002 — Install tools with make\n\n"
+        "## Decision\n\nRun:\n\n```sh\n"
+    )
+    actual = (scaffolded_store / "decisions" / "002-install-tools-with-make.md").read_bytes()
+    assert actual == expected.replace("\n", os.linesep).encode("utf-8")
+
+
+def test_import_adr_complete_context_and_unclosed_decision_fence(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-decision-cut.md").write_text(
+        "# Decision cut\n\n## Context\n\nAll good here.\n\n## Decision\n\n```sh\n## cut\n```\n",
+        encoding="utf-8",
+    )
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    assert (
+        "0001-decision-cut.md: Context or Decision ends inside a code block, text may be missing"
+        in result.output
+    )
+
+
 def test_import_adr_utf16_is_skipped_with_encoding_reason(tmp_path: Path, monkeypatch):
     """A UTF-16 ADR has a title the reader cannot see; the reason names the encoding."""
     adr_dir = tmp_path / "adr"
@@ -1909,3 +2125,171 @@ def test_import_memory_bank_decision_with_an_active_title_is_not_counted(
 
     assert counts["decisions"] == 0
     assert {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")} == before
+
+
+def test_import_madr_front_matter_and_bullet_statuses(scaffolded_store: Path, tmp_path: Path):
+    adr_dir = tmp_path / "madr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-use-mysql.md").write_text(
+        '---\nstatus: "superseded by ADR-0003"\n---\n\n# Use MySQL\n\n'
+        "## Context and Problem Statement\n\nWe need a database.\n\n"
+        "## Decision Outcome\n\nUse MySQL.\n",
+        encoding="utf-8",
+    )
+    (adr_dir / "0002-use-graphql.md").write_text(
+        "# Use GraphQL\n\n* Status: rejected\n* Date: 2024-01-10\n\n"
+        "## Context and Problem Statement\n\nClients want flexible queries.\n\n"
+        "## Decision Outcome\n\nUse GraphQL.\n",
+        encoding="utf-8",
+    )
+    (adr_dir / "0003-use-postgresql.md").write_text(
+        "---\nstatus: accepted\n---\n\n# Use PostgreSQL\n\n"
+        "## Context and Problem Statement\n\nWe need JSON columns.\n\n"
+        "## Decision Outcome\n\nUse PostgreSQL.\n",
+        encoding="utf-8",
+    )
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 1
+    assert counts["skipped"] == 2
+    assert counts["_skipped_reasons"] == [
+        "0001-use-mysql.md: status is superseded",
+        "0002-use-graphql.md: status is rejected",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("content", "expected_imported", "expected_reason"),
+    [
+        ('---\nstatus: "rejected"\n---\n\n# Double quoted\n\n## Decision\n\nNo.\n', 0, "rejected"),
+        (
+            "---\nstatus: 'deprecated'\n---\n\n# Single quoted\n\n## Decision\n\nNo.\n",
+            0,
+            "deprecated",
+        ),
+        ("---\nstatus: superseded\n---\n\n# Unquoted\n\n## Decision\n\nNo.\n", 0, "superseded"),
+        ("# Bullet dash\n\n- status: rejected\n\n## Decision\n\nNo.\n", 0, "rejected"),
+        (
+            "# Bullet star upper\n\n* STATUS: Deprecated by v2\n\n## Decision\n\nNo.\n",
+            0,
+            "deprecated",
+        ),
+        (
+            "# Context bullet ignored\n\n### Context\n\n"
+            "- Status: rejected\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "```md\n# Fake title\n\n- Status: rejected\n```\n\n"
+            "# Real title\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "  ```md\n# Example decision\n\n- Status: rejected\n  ```\n\n"
+            "# Use PostgreSQL\n\n## Decision\n\nUse PostgreSQL.\n",
+            1,
+            None,
+        ),
+        (
+            "# Real title\n\n```md\n- Status: rejected\n```\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus: rejected\n---\n\n# Section wins h2\n\n"
+            "## Status\n\nAccepted\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus: rejected\n---\n\n# Section wins h3\n\n"
+            "### Status\n\nAccepted\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus: rejected\n---\n\n# Fm beats bullet skip\n\n"
+            "- Status: accepted\n\n## Decision\n\nNo.\n",
+            0,
+            "rejected",
+        ),
+        (
+            "---\nstatus: accepted\n---\n\n# Fm beats bullet import\n\n"
+            "- Status: rejected\n\n## Decision\n\nYes.\n",
+            1,
+            None,
+        ),
+        (
+            "---\nstatus:\n---\n\n# Empty fm falls through\n\n"
+            "- Status: rejected\n\n## Decision\n\nNo.\n",
+            0,
+            "rejected",
+        ),
+        (
+            "---\nstatus: # optional\n---\n\n# Comment fm falls through\n\n"
+            "- Status: rejected\n\n## Decision\n\nNo.\n",
+            0,
+            "rejected",
+        ),
+        (
+            '---\nstatus: " " # optional\n---\n\n# Blank quoted fm falls through\n\n'
+            "* Status: superseded\n\n## Decision\n\nNo.\n",
+            0,
+            "superseded",
+        ),
+    ],
+)
+def test_import_madr_status_precedence_and_edge_cases(
+    scaffolded_store: Path,
+    tmp_path: Path,
+    content: str,
+    expected_imported: int,
+    expected_reason: str | None,
+):
+    adr_dir = tmp_path / "edge_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-edge.md").write_text(content, encoding="utf-8")
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == expected_imported
+    if expected_reason is None:
+        assert counts["skipped"] == 0
+    else:
+        assert counts["skipped"] == 1
+        assert counts["_skipped_reasons"] == [f"0001-edge.md: status is {expected_reason}"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "---\nstatus: accepted\n---\n\n# Use PostgreSQL\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+        "# Use PostgreSQL\n\n* Status: accepted\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+    ],
+)
+def test_import_madr_bytes_unchanged(scaffolded_store: Path, tmp_path: Path, content: str):
+    adr_dir = tmp_path / "madr_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-use-postgresql.md").write_text(content, encoding="utf-8")
+
+    module = sys.modules["nauro_core.operations.propose_decision"]
+    with patch.object(module, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2025, 1, 2, tzinfo=timezone.utc)
+        counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {"imported": 1, "skipped": 0, "_skipped_reasons": []}
+    expected = (
+        "---\ndate: 2025-01-02\nversion: 1\n"
+        "status: active\nconfidence: medium\n"
+        "decision_type: null\nreversibility: null\nsource: null\n"
+        "files_affected: []\nsupersedes: null\n"
+        "superseded_by: null\n---\n\n# 002 — Use PostgreSQL\n\n"
+        "## Decision\n\nNeed JSON.\n\nUse PostgreSQL.\n"
+    )
+    actual = (scaffolded_store / "decisions" / "002-use-postgresql.md").read_bytes()
+    assert actual == expected.replace("\n", os.linesep).encode("utf-8")

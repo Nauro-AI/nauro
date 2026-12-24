@@ -371,3 +371,21 @@ def test_get_store_path_v2_allows_contained_non_canonical_id(tmp_path, monkeypat
     full ULID alphabet — keeping it from breaking non-escaping callers."""
     pid = "01TESTPROJECT00000000000"
     assert registry.get_store_path_v2(pid) == projects_dir() / pid
+
+
+def test_init_add_repo_duplicate_name_names_registry_in_nauro_home(tmp_path, monkeypatch):
+    cwd1 = tmp_path / "cwd1"
+    cwd2 = tmp_path / "cwd2"
+    third = tmp_path / "third"
+    cwd1.mkdir()
+    cwd2.mkdir()
+    third.mkdir()
+    monkeypatch.chdir(cwd1)
+    assert runner.invoke(app, ["init", "dup"]).exit_code == 0
+    monkeypatch.chdir(cwd2)
+    assert runner.invoke(app, ["init", "dup"]).exit_code == 0
+
+    result = runner.invoke(app, ["init", "dup", "--add-repo", str(third)])
+    assert result.exit_code == 1, result.output
+    assert str(tmp_path / "registry.json") in result.output
+    assert "~/.nauro/registry.json" not in result.output

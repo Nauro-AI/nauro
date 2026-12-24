@@ -729,6 +729,70 @@ def test_timeline_marks_positioned_by_date_not_index(tmp_path, monkeypatch):
     assert cx[4] == max(cx.values())
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("`**/*.py`", "<code>**/*.py</code>"),
+        ("*use `*x*` now*", "<em>use <code>*x*</code> now</em>"),
+        ("**use `x` now**", "<strong>use <code>x</code> now</strong>"),
+        ("*use `x*`", "*use <code>x*</code>"),
+        ("A `ok` and `*x*", "A <code>ok</code> and `<em>x</em>"),
+        ("`<&*x*>`", "<code>&lt;&amp;*x*&gt;</code>"),
+        ("A ` then *later*", "A ` then <em>later</em>"),
+        ("*`*x*`*", "<em><code>*x*</code></em>"),
+        ("**`**x**`**", "<strong><code>**x**</code></strong>"),
+        ("`*a` and `b*`", "<code>*a</code> and <code>b*</code>"),
+        ("* `*x*` *", "* <code>*x*</code> *"),
+        ("Plain & simple", "Plain &amp; simple"),
+        ("**bold** *italic* `code`", "<strong>bold</strong> <em>italic</em> <code>code</code>"),
+    ],
+)
+def test_graph_inline_markdown(source, expected):
+    from nauro.graph.html_render import _esc, _inline_md
+
+    assert _inline_md(_esc(source)) == expected
+
+
+def test_graph_inline_markdown_preserves_literal_markers():
+    from nauro.graph.html_render import _inline_md
+
+    assert _inline_md("<star/> <star_/> `*x*`") == "<star/> <star_/> <code>*x*</code>"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "1. Export\n\n2. Import\n\n3. Verify",
+            "<ol><li>Export</li></ol>"
+            '<ol start="2"><li>Import</li></ol>'
+            '<ol start="3"><li>Verify</li></ol>',
+        ),
+        ("1. A\nNote\n2. B", '<ol><li>A</li></ol><p>Note</p><ol start="2"><li>B</li></ol>'),
+        ("5. A\n6. B", '<ol start="5"><li>A</li><li>B</li></ol>'),
+        ("5. A\n1. B", '<ol start="5"><li>A</li><li>B</li></ol>'),
+        ("5. A\n- B\n1. C", '<ol start="5"><li>A</li></ol><ul><li>B</li></ul><ol><li>C</li></ol>'),
+    ],
+)
+def test_body_list_start(body, expected):
+    from nauro.graph.html_render import _render_body_markdown
+
+    assert _render_body_markdown(body) == expected
+
+
+def test_graph_code_spans_in_body_blocks():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "## Files `**/*.py`\nChoose `*x*`.\n\n*Use `*a\nb*` now*\n- Match `**b**`\n1. Skip `*c*`"
+    assert _render_body_markdown(body) == (
+        '<h4 class="body-h2">Files <code>**/*.py</code></h4>'
+        "<p>Choose <code>*x*</code>.</p>"
+        "<p><em>Use <code>*a b*</code> now</em></p>"
+        "<ul><li>Match <code>**b**</code></li></ul>"
+        "<ol><li>Skip <code>*c*</code></li></ol>"
+    )
+
+
 def test_bodies_default_on_and_no_include_bodies_redacts(tmp_path, monkeypatch):
     """Decision bodies render by default; --no-include-bodies redacts them.
 
@@ -762,6 +826,80 @@ def test_bodies_default_on_and_no_include_bodies_redacts(tmp_path, monkeypatch):
     node = next(n for n in payload["nodes"] if n["number"] == 2)
     assert "body" not in node
     assert "Decision detail</summary>" not in html
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # A wrapped ordered item stays one item in a single list, so the
+        # items after it keep their numbering.
+        (
+            "1. Ship the reader to every client\n"
+            "   before the writer changes.\n"
+            "2. Switch the writer.\n"
+            "3. Drop the old field.",
+            "<ol><li>Ship the reader to every client before the writer "
+            "changes.</li><li>Switch the writer.</li>"
+            "<li>Drop the old field.</li></ol>",
+        ),
+        # The same for a wrapped bullet item, including one that wraps
+        # over three lines.
+        (
+            "- first\n  wrapped\n- second",
+            "<ul><li>first wrapped</li><li>second</li></ul>",
+        ),
+        (
+            "- first\n  wrapped\n  again\n- second",
+            "<ul><li>first wrapped again</li><li>second</li></ul>",
+        ),
+        # Lines that are not continuations render as they did before: an
+        # unindented line, an indented heading and an indented list item
+        # each close or extend the list exactly as today.
+        (
+            "- first\nNext paragraph",
+            "<ul><li>first</li></ul><p>Next paragraph</p>",
+        ),
+        (
+            "- first\n  ## Heading",
+            '<ul><li>first</li></ul><h4 class="body-h2">Heading</h4>',
+        ),
+        (
+            "- first\n  - indented item",
+            "<ul><li>first</li><li>indented item</li></ul>",
+        ),
+        # Indented only as far as the marker is not a continuation.
+        (
+            "  - first\n  Next paragraph",
+            "<ul><li>first</li></ul><p>Next paragraph</p>",
+        ),
+        # Wrapped text is escaped with the rest of the item.
+        (
+            "- first\n  <script>alert(1)</script>",
+            "<ul><li>first &lt;script&gt;alert(1)&lt;/script&gt;</li></ul>",
+        ),
+    ],
+    ids=[
+        "ordered-wrap",
+        "bullet-wrap",
+        "three-line-wrap",
+        "unindented-after-list",
+        "indented-heading",
+        "indented-item",
+        "same-indent-paragraph",
+        "wrapped-script-escaped",
+    ],
+)
+def test_wrapped_list_item_renders_as_one_item(body, expected):
+    """A line indented past a list item's marker belongs to that item.
+
+    The decision detail panel used to treat the second line of a wrapped
+    item as a new paragraph, closing the list and restarting ordered
+    numbering. Headings, new items, blank lines and lines not indented
+    further than the marker keep their existing rendering.
+    """
+    from nauro.graph.html_render import _render_body_markdown
+
+    assert _render_body_markdown(body) == expected
 
 
 # ── Graph view (round 3) ──

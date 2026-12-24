@@ -24,6 +24,7 @@ from nauro.mcp.payloads import build_guidance_payload
 from nauro.setup.claude_bridge import ensure_claude_bridge
 from nauro.setup.outcomes import BridgeOutcome
 from nauro.store.generation_store import GenerationSnapshotStore
+from nauro.store.home import registry_file
 from nauro.store.reader import read_text_lenient
 from nauro.store.registry import RegistrySchemaError, get_project_v2, get_repo_paths
 from nauro.store.write_safety import find_symlink
@@ -247,7 +248,7 @@ def agents_md_skip_warning(repo_path: Path) -> str | None:
     if not repo_path.is_dir():
         return (
             f"  Warning: repo path does not exist, skipping AGENTS.md: {repo_path}\n"
-            f"  Fix: remove from registry or update path in ~/.nauro/registry.json"
+            f"  Fix: remove from registry or update path in {registry_file()}"
         )
     refusal = find_symlink(repo_path, AGENTS_MD)
     if refusal is not None:

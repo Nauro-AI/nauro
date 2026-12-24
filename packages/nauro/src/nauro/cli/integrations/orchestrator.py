@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
+from nauro.cli.integrations._qa_check import (
+    QaClient,
+    QaFinding,
+    QaFindingKind,
+    QaSurvey,
+    install_qa_check,
+    remove_qa_check,
+)
 from nauro.cli.integrations.agents import materialize_agents, materialize_agents_cursor_for_repo
 from nauro.cli.integrations.claude_hooks import materialize_hooks_claude_code
 from nauro.cli.integrations.claude_user_config import _prune_redundant_user_scope_mcp
@@ -21,13 +31,14 @@ from nauro.cli.integrations.skills import (
     materialize_skills_claude_code,
     materialize_skills_codex,
     materialize_skills_cursor_for_repo,
+    survey_qa_check_places,
 )
 from nauro.cli.integrations.user_scope import (
     _registered_project_keys,
     _user_scope_safe_to_clear,
 )
 from nauro.cli.utils import _resolve_project_entry, resolve_target_project
-from nauro.constants import AGENTS_MD
+from nauro.constants import AGENTS_MD, REPO_CONFIG_DIR, REPO_CONFIG_FILENAME
 from nauro.setup.claude_bridge import remove_claude_bridge
 from nauro.setup.outcomes import (
     AgentsMdKind,
@@ -42,8 +53,9 @@ from nauro.setup.outcomes import (
     RawLine,
     WriteFailure,
 )
+from nauro.store.home import config_file, registry_file
 from nauro.store.local_files import UnreadableFileError
-from nauro.store.registry import get_repo_paths
+from nauro.store.registry import StoreBindingError, get_project_entry_v2, get_repo_paths
 from nauro.store.resolution import resolve_from_cwd
 from nauro.sync.generation_guidance import check_guidance_available
 from nauro.templates.agents_md import remove_generated_agents_md
@@ -254,6 +266,143 @@ def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     return outcomes
 
 
+_QA_CHECK_BY_HAND = (
+    " To use the skill anyway, copy it by hand as docs/qa-check.md in the Nauro repository "
+    "describes."
+)
+_QA_CHECK_BLOCKERS = {
+    QaFindingKind.LINK: "a known skills path is a link or junction",
+    QaFindingKind.UNREADABLE: "a known location could not be inspected",
+    QaFindingKind.SHARED: "known skills folders overlap",
+    QaFindingKind.REGISTRY: "the registry does not reliably name other projects' repositories",
+}
+
+
+def _qa_check_advice(finding: QaFinding, client: QaClient, folder: Path, *, remove: bool) -> str:
+    """Word one ``qa-check`` finding: what was left alone, why, and what the user can do."""
+    paths = ", ".join(str(path) for path in finding.paths)
+    rerun = "move it out of every skills folder and re-run to get Nauro's copy"
+    stays = "stays until you move it out of the skills folder"
+    if finding.kind is QaFindingKind.IN_USE:
+        return f"  preserved {paths} (other projects or uncertain registry evidence)"
+    if finding.kind is QaFindingKind.NOT_NAUROS:
+        kept = (
+            f"  qa-check: left {paths} as it is. It does not match a Nauro install record, "
+            "so Nauro does not update or remove it"
+        )
+        if remove:
+            return f"{kept}. It {stays}."
+        return f"{kept}, even with --force-overwrite. Keep it, or {rerun}."
+    if finding.kind is QaFindingKind.EXISTING_COPY:
+        return (
+            f"  qa-check: nothing changed for {client.value}. A copy already exists in {paths}, "
+            f"and Nauro does not add or update one beside it. Keep it, or {rerun}."
+        )
+    blocked = f"{client.value}: {_QA_CHECK_BLOCKERS[finding.kind]} ({paths})"
+    if remove:
+        return (
+            f"  qa-check: nothing removed for {blocked}. Nauro left {folder} alone; a copy "
+            f"there {stays}."
+        )
+    return (
+        f"  qa-check: nothing changed for {blocked}. Nauro changes qa-check only when every "
+        f"known location is a separate plain folder.{_QA_CHECK_BY_HAND}"
+    )
+
+
+def _other_projects_repos(current_project_key: str | None) -> list[Path] | None:
+    """Repositories the registry lists for other projects, or None when it cannot name them."""
+    keys = _registered_project_keys()
+    try:
+        others = sorted((keys or set()) - {current_project_key})
+        entries = [get_project_entry_v2(key) for key in others]
+    except StoreBindingError:
+        return None
+    paths = [path for entry in entries if entry is not None for path in entry.repo_paths]
+    if keys is None or not all(_usable_repo_path(path) for path in paths):
+        return None
+    return [Path(path) for path in paths]
+
+
+def _usable_repo_path(path: str) -> bool:
+    """Whether a registered path can be inspected and printed: absolute, encodable, no null."""
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return "\0" not in path and Path(path).is_absolute()
+
+
+_CHECKOUT_MARKERS = (".git", f"{REPO_CONFIG_DIR}/{REPO_CONFIG_FILENAME}")
+
+
+def _marks_checkout(marker: Path) -> bool:
+    """Whether ``marker`` is there, itself not followed; Nauro's own config marks no checkout."""
+    try:
+        os.lstat(marker)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    own = config_file()
+    return not (own.exists() and marker.samefile(own))
+
+
+def _checkout_roots(start: Path) -> list[Path]:
+    """The nearest Git work tree and the nearest adopted checkout at or above ``start``.
+    Neither is sought in or above the home folder, whose skills folders are the user's own. A
+    working directory that is gone has neither; any other failure to look is raised."""
+    try:
+        here = start.resolve()
+    except FileNotFoundError:
+        return []
+    home = Path.home()
+    roots: dict[str, Path] = {}
+    for folder in (here, *here.parents):
+        if folder.exists() and home.exists() and folder.samefile(home):
+            break
+        for marker in _CHECKOUT_MARKERS:
+            if marker not in roots and _marks_checkout(folder / marker):
+                roots[marker] = folder
+    return list(roots.values())
+
+
+def _qa_check_survey(
+    project_repos: list[Path], current_project_key: str | None, checkout: Path | None
+) -> QaSurvey:
+    """Inspect this project's places and, without reading them, the two known folders of every
+    other registered repository and of the checkouts around every registered repository and
+    ``checkout``. A registry or a checkout that cannot be made out stops the change."""
+    others = _other_projects_repos(current_project_key)
+    unsure = [] if others is not None else [QaFinding(QaFindingKind.REGISTRY, (registry_file(),))]
+    roots: list[Path] = []
+    for start in (*project_repos, *(others or []), *([] if checkout is None else [checkout])):
+        try:
+            roots += _checkout_roots(start)
+        except (OSError, RuntimeError) as exc:
+            where = Path(getattr(exc, "filename", None) or start)
+            unsure.append(QaFinding(QaFindingKind.UNREADABLE, (where,)))
+    survey = survey_qa_check_places(project_repos, [*(others or []), *roots])
+    return replace(survey, blockers=(*survey.blockers, *dict.fromkeys(unsure)))
+
+
+def _qa_check_lines(
+    survey: QaSurvey | None, client: QaClient, *, remove: bool, clear_user_scope: bool
+) -> list[ArtifactOutcome]:
+    """Install or remove ``qa-check`` for one client, turning each finding into advice."""
+    if survey is None:
+        return []
+    if remove:
+        results = remove_qa_check(survey, client, shared=not clear_user_scope)
+    else:
+        results = install_qa_check(survey, client)
+    folder = survey.folders[client]
+    return [
+        RawLine(_qa_check_advice(result, client, folder, remove=remove))
+        if isinstance(result, QaFinding)
+        else result
+        for result in results
+    ]
+
+
 def _all_claude_code_lines(
     project_repos: list[Path],
     *,
@@ -263,6 +412,7 @@ def _all_claude_code_lines(
     force_overwrite: bool,
     with_skills: bool,
     with_hooks: bool,
+    qa_check: QaSurvey | None,
 ) -> list[ArtifactOutcome]:
     """Claude Code surface lines for ``setup_all_surfaces``.
     MCP per-repo, user-scope prune on add, global skills, optional subagents, then the per-repo
@@ -285,6 +435,9 @@ def _all_claude_code_lines(
             with_skills=with_skills,
             force_overwrite=force_overwrite,
         )
+    )
+    outcomes.extend(
+        _qa_check_lines(qa_check, QaClient.CLAUDE, remove=remove, clear_user_scope=clear_user_scope)
     )
 
     if with_subagents:
@@ -353,6 +506,7 @@ def _all_codex_lines(
     force_overwrite: bool,
     with_skills: bool,
     with_hooks: bool,
+    qa_check: QaSurvey | None,
 ) -> list[ArtifactOutcome]:
     """Codex surface lines: MCP, skills, optional subagents, then hooks."""
     outcomes: list[ArtifactOutcome] = []
@@ -364,6 +518,9 @@ def _all_codex_lines(
             with_skills=with_skills,
             force_overwrite=force_overwrite,
         )
+    )
+    outcomes.extend(
+        _qa_check_lines(qa_check, QaClient.CODEX, remove=remove, clear_user_scope=clear_user_scope)
     )
 
     if with_subagents:
@@ -441,10 +598,11 @@ def setup_all_surfaces(
     with_skills: bool = False,
     with_hooks: bool = False,
     clear_user_scope_override: bool | None = None,
+    qa_checkout: Path | None = None,
 ) -> list[ArtifactOutcome]:
     """Wire/unwire MCP/skills per ``remove`` for Claude Code, Cursor (on add only when its
     configuration is found), Codex. AGENTS.md regen on add: ``current_project_key``+``store_path``.
-    Multi-repo un-adopt passes ``clear_user_scope_override=False`` (default: project-granular)."""
+    Multi-repo un-adopt passes ``clear_user_scope_override=False``; ``qa_checkout``: qa-check."""
     if not remove and store_path is not None:
         check_guidance_available(store_path)
     wire_cursor = remove or cursor_configuration_found(project_repos)
@@ -453,6 +611,10 @@ def setup_all_surfaces(
         if remove
         else clear_user_scope_override is not False
     )
+    # Both clients act on one inspection made before either of them writes.
+    qa_check = None
+    if with_skills:
+        qa_check = _qa_check_survey(project_repos, current_project_key, qa_checkout)
 
     outcomes: list[ArtifactOutcome] = []
     outcomes.extend(
@@ -464,6 +626,7 @@ def setup_all_surfaces(
             force_overwrite=force_overwrite,
             with_skills=with_skills,
             with_hooks=with_hooks,
+            qa_check=qa_check,
         )
     )
     if wire_cursor:
@@ -489,6 +652,7 @@ def setup_all_surfaces(
             force_overwrite=force_overwrite,
             with_skills=with_skills,
             with_hooks=with_hooks,
+            qa_check=qa_check,
         )
     )
     outcomes.extend(

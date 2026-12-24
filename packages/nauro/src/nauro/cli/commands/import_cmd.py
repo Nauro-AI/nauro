@@ -19,6 +19,7 @@ from nauro_core.validation import compute_hash
 from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
 from nauro.constants import DECISIONS_DIR, PROJECT_MD, STACK_MD
+from nauro.setup.claude_bridge import _fence_marker
 from nauro.store.decision_lock import decision_write_lock
 from nauro.store.decision_titles import find_active_decision_by_title
 from nauro.store.filesystem_store import FilesystemStore
@@ -358,6 +359,7 @@ def _import_adrs(
     counts: dict[str, Any] = {"imported": 0, "skipped": 0}
     skipped_reasons: list[str] = []
     replaced_files: list[str] = []
+    unclosed_fence_files: list[str] = []
 
     adr_files, ignored_files = _list_adr_files(adr_dir)
 
@@ -373,7 +375,7 @@ def _import_adrs(
             skipped_reasons.append(f"{adr_path.name}: {title_skip_reason}")
             continue
 
-        status = (_extract_section(content, "Status") or "").strip().lower()
+        status = _extract_adr_status(content)
         inactive_status = next(
             (
                 canonical
@@ -387,7 +389,9 @@ def _import_adrs(
             skipped_reasons.append(f"{adr_path.name}: status is {inactive_status}")
             continue
 
-        rationale = _extract_adr_rationale(content)
+        rationale_parts = _extract_adr_rationale_parts(content)
+        rationale = "\n\n".join(rationale_parts) if rationale_parts else None
+        has_unclosed_fence = any(_has_unclosed_fence(part) for part in rationale_parts)
         confidence = _extract_adr_confidence(content)
 
         if strict_alternatives:
@@ -406,15 +410,19 @@ def _import_adrs(
             counts["imported"] += 1
             if not_utf8:
                 replaced_files.append(adr_path.name)
+            if has_unclosed_fence:
+                unclosed_fence_files.append(adr_path.name)
         else:
             counts["skipped"] += 1
             skipped_reasons.append(f"{adr_path.name}: {_skip_reason(result)}")
 
     counts["_skipped_reasons"] = skipped_reasons
-    if ignored_files:
-        counts["_ignored_files"] = sorted(ignored_files)
-    if replaced_files:
-        counts["_replaced_files"] = replaced_files
+    optional = {
+        "_ignored_files": sorted(ignored_files),
+        "_replaced_files": replaced_files,
+        "_unclosed_fence_files": unclosed_fence_files,
+    }
+    counts.update({key: value for key, value in optional.items() if value})
     return counts
 
 
@@ -433,14 +441,80 @@ def _legacy_structured_rejected(content: str) -> list[dict] | None:
     ]
 
 
-def _strip_adr_front_matter(content: str) -> str:
-    """Remove a complete front matter block starting on the first line only."""
+def _split_adr_front_matter(content: str) -> tuple[str, str]:
+    """Split a complete front matter block starting on the first line from the body."""
     lines = content.splitlines(keepends=True)
     if lines and lines[0].rstrip("\r\n") == "---":
         for index, line in enumerate(lines[1:], 1):
             if line.rstrip("\r\n") == "---":
-                return "".join(lines[index + 1 :])
-    return content
+                return "".join(lines[1:index]), "".join(lines[index + 1 :])
+    return "", content
+
+
+def _strip_adr_front_matter(content: str) -> str:
+    """Remove a complete front matter block starting on the first line only."""
+    return _split_adr_front_matter(content)[1]
+
+
+def _extract_front_matter_status(front_matter: str) -> str:
+    """Read an unindented ``status:`` value from front matter without a YAML parser."""
+    for line in front_matter.splitlines():
+        if not line.startswith("status:"):
+            continue
+        raw = line[len("status:") :].strip()
+        if not raw:
+            continue
+        if raw[0] in {'"', "'"}:
+            quote = raw[0]
+            end = raw.find(quote, 1)
+            value = raw[1:end].strip() if end != -1 else ""
+        else:
+            if raw.startswith("#"):
+                continue
+            value = raw
+        if value:
+            return value
+    return ""
+
+
+def _extract_bullet_status(body: str) -> str:
+    """Read a ``* Status:`` or ``- Status:`` bullet directly below the first title heading."""
+    lines = body.splitlines()
+    title_index = None
+    for index, line in enumerate(lines):
+        stripped = line.lstrip(" ")
+        if len(line) - len(stripped) <= 3 and stripped.startswith(("```", "~~~")):
+            return ""
+        if line.startswith("#") and (len(line) == 1 or line[1].isspace()):
+            title_index = index
+            break
+    if title_index is None:
+        return ""
+    for line in lines[title_index + 1 :]:
+        if not line.strip():
+            continue
+        if line.startswith(("* ", "- ")):
+            item = line[2:].strip()
+            if item.lower().startswith("status:"):
+                value = item[len("status:") :].strip()
+                if value:
+                    return value
+            continue
+        break
+    return ""
+
+
+def _extract_adr_status(content: str) -> str:
+    """Return the first non-empty ADR status from section, front matter, or title bullet."""
+    section_status = (_extract_section(content, "Status") or "").strip()
+    if section_status:
+        return section_status.lower()
+    front_matter, body = _split_adr_front_matter(content)
+    fm_status = _extract_front_matter_status(front_matter)
+    if fm_status:
+        return fm_status.lower()
+    bullet_status = _extract_bullet_status(body)
+    return bullet_status.lower()
 
 
 def _extract_adr_title(content: str) -> str | None:
@@ -459,9 +533,9 @@ def _extract_adr_title(content: str) -> str | None:
     return title if title else None
 
 
-def _extract_adr_rationale(content: str) -> str | None:
-    """Extract rationale from Context and Decision, or their MADR template headings."""
-    rationale_parts = []
+def _extract_adr_rationale_parts(content: str) -> list[str]:
+    """Extract non-empty Context and Decision bodies (or MADR template headings)."""
+    rationale_parts: list[str] = []
     for section_name, madr_name in [
         ("Context", "Context and Problem Statement"),
         ("Decision", "Decision Outcome"),
@@ -469,8 +543,34 @@ def _extract_adr_rationale(content: str) -> str | None:
         text = _extract_section(content, section_name) or _extract_section(content, madr_name)
         if text:
             rationale_parts.append(text)
+    return rationale_parts
 
+
+def _extract_adr_rationale(content: str) -> str | None:
+    """Extract rationale from Context and Decision, or their MADR template headings."""
+    rationale_parts = _extract_adr_rationale_parts(content)
     return "\n\n".join(rationale_parts) if rationale_parts else None
+
+
+def _has_unclosed_fence(text: str) -> bool:
+    """Return True if a fenced code block opened in ``text`` is never closed."""
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines():
+        marker = _fence_marker(line)
+        if in_fence:
+            if (
+                marker is not None
+                and marker[0] == fence_char
+                and marker[1] >= fence_len
+                and marker[2]
+            ):
+                in_fence = False
+        elif marker is not None:
+            in_fence = True
+            fence_char, fence_len = marker[0], marker[1]
+    return in_fence
 
 
 def _extract_adr_rejected(content: str) -> list[str] | None:
@@ -629,20 +729,48 @@ def _extract_list_items(text: str) -> list[str]:
     return items
 
 
+_OPEN_WORK_PROGRESS_HEADINGS = frozenset(
+    {
+        "what's left to build",
+        "what's left",
+        "what is left to build",
+        "what is left",
+        "known issues",
+        "in progress",
+        "next steps",
+    }
+)
+
+
+def _progress_heading_hides_plain_bullets(line: str) -> bool:
+    """True when an h2 heading names a section whose plain bullets are not imported."""
+    heading = line[3:].strip().rstrip(":").strip().replace("\u2019", "'").lower()
+    return heading in _OPEN_WORK_PROGRESS_HEADINGS
+
+
 def _import_progress(content: str) -> list[str]:
     """Pure parser for ``- ``/``* `` list items in progress.md content; composition
-    into a state delta lives in ``_import_memory_bank``."""
+    into a state delta lives in ``_import_memory_bank``.
+    """
     items: list[str] = []
+    skip_plain_bullets = False
     for line in content.split("\n"):
+        if line.startswith("## "):
+            skip_plain_bullets = _progress_heading_hides_plain_bullets(line)
+            continue
         stripped = line.strip()
-        if stripped.startswith(("- ", "* ")):
-            item = stripped[2:].strip()
-            if item.startswith("[ ] "):
-                continue
-            if item.startswith(("[x] ", "[X] ")):
-                item = item[4:].strip()
-            if item:
-                items.append(item)
+        if not stripped.startswith(("- ", "* ")):
+            continue
+        item = stripped[2:].strip()
+        if item.startswith("[ ] "):
+            continue
+        is_checked = item.startswith(("[x] ", "[X] "))
+        if is_checked:
+            item = item[4:].strip()
+        if skip_plain_bullets and not is_checked:
+            continue
+        if item:
+            items.append(item)
     return items
 
 
@@ -653,6 +781,10 @@ def _echo_adr_summary(project_name: str, store_path: Path, counts: dict[str, Any
     typer.echo(f"  {counts['imported']} ADR(s) imported")
     for name in counts.get("_replaced_files", []):
         typer.echo(f"    - {name}: not valid UTF-8, some characters were replaced")
+    for name in counts.get("_unclosed_fence_files", []):
+        typer.echo(
+            f"    - {name}: Context or Decision ends inside a code block, text may be missing"
+        )
     typer.echo(f"  {counts['skipped']} ADR(s) skipped")
     for reason in counts.get("_skipped_reasons", []):
         typer.echo(f"    - {reason}")
