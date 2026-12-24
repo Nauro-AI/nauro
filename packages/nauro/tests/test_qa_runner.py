@@ -364,14 +364,7 @@ def test_invalid_plans_launch_nothing(
         ("", "ok sleep", "launch launch kill"),
         ("signal.signal(signal.SIGCHLD, signal.SIG_IGN)", "ok exit2", "PlanError"),
         ("signal.signal(signal.SIGCHLD, Deceptive().__call__)", "ok exit2", "PlanError"),
-        pytest.param(
-            "signal.signal(signal.SIGCHLD, Deceptive())",
-            "ok exit2",
-            "PlanError",
-            marks=pytest.mark.skipif(
-                sys.version_info < (3, 11), reason="Python 3.10 reports this handler as the default"
-            ),
-        ),
+        ("signal.signal(signal.SIGCHLD, Deceptive())", "ok exit2", "PlanError"),
         ("ignore_natively()", "exit2 ok", "launch ReportError"),
         ("ignore_natively()", "sleep ok", "launch kill ReportError"),
     ],
