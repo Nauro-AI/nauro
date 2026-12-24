@@ -14,6 +14,7 @@ from a later core release means updating both pins in the same change.
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import nauro_core
@@ -21,11 +22,6 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import Version
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 

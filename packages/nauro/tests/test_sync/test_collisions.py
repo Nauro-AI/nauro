@@ -609,7 +609,7 @@ class TestReservedDeviceNames:
     def test_the_explicit_set_agrees_with_windows(self):
         """Pinned against the platform rule this stands in for, since
         ``PureWindowsPath.is_reserved`` is deprecated from 3.13 and this
-        package supports 3.10 upward."""
+        package supports 3.11 upward."""
         from pathlib import PureWindowsPath
 
         for stem in ("com1", "com¹", "com²", "com³", "lpt¹", "con", "nul"):

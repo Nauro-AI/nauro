@@ -7,7 +7,6 @@ import stat
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
-from errno import EAGAIN, EWOULDBLOCK
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -202,27 +201,14 @@ def _read_actor_authorization_view(
     return raw, _parse_authorization_view(raw)
 
 
-class _PreservingUnixFileLock(UnixFileLock):
-    def _acquire(self) -> None:
-        import fcntl
-
-        descriptor = os.open(self.lock_file, _ANCHOR_FLAGS, 0o666)
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            os.close(descriptor)
-            if exc.errno not in (EAGAIN, EWOULDBLOCK):
-                raise
-        else:
-            self._context.lock_file_fd = descriptor
-
-
 def _new_native_lock(path: Path, timeout: float) -> UnixFileLock | WindowsFileLock:
     lock = FileLock(str(path), timeout=timeout)
     if isinstance(lock, SoftFileLock) or type(lock) not in (UnixFileLock, WindowsFileLock):
         raise ReplicaControlReadError("Native replica control locking is unavailable.")
     if type(lock) is UnixFileLock:
-        return _PreservingUnixFileLock(str(path), timeout=timeout)
+        return UnixFileLock(
+            str(path), timeout=timeout, preserve_lock_file=True, fallback_to_soft=False
+        )
     return lock
 
 
@@ -281,7 +267,7 @@ def _native_control_lock(store_path: Path, path: Path, timeout: float) -> Iterat
         except (OSError, RuntimeError) as exc:
             raise ReplicaControlReadError("Replica control lock is unavailable.") from exc
         acquired = True
-        if type(lock) not in (UnixFileLock, WindowsFileLock, _PreservingUnixFileLock):
+        if type(lock) not in (UnixFileLock, WindowsFileLock):
             raise ReplicaControlReadError("Native replica control locking is unavailable.")
         descriptor = lock._context.lock_file_fd
         _validate_lock_identity(store_path, path, anchor, descriptor)
@@ -292,7 +278,7 @@ def _native_control_lock(store_path: Path, path: Path, timeout: float) -> Iterat
         raise
     finally:
         failure: BaseException | None = None
-        if acquired:
+        if acquired or lock.is_locked:
             try:
                 lock.release()
                 _validate_managed_path(store_path, path)

@@ -105,7 +105,7 @@ Commit with a clean message, subject `Release nauro <X> and nauro-core <Y>`
 Push the branch and open the PR. The body states the version moves, what ships
 per package, the checks, and the post-merge tag steps. Wait for **all** CI checks
 green (lint incl. both guard scripts, import-linter, nauro + nauro-core across
-Python 3.10–3.14).
+Python 3.11 to 3.14).
 
 ## Step 5 — Merge (GATE)
 

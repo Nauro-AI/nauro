@@ -8,14 +8,13 @@ version = "1.23.5"
 description = "Decision system for software built with AI. Keep your project's direction in human hands as agents do more of the work."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [
     {name = "Thomas Thomsen"},
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "License :: OSI Approved :: Apache Software License",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -27,9 +26,7 @@ dependencies = [
     "httpx>=0.24",
     "PyJWT[crypto]>=2.15,<3",
     "mcp>=1.0,<2",
-    "filelock>=3.29.5; python_version < '3.11'",
-    "filelock>=4.3.0; python_version >= '3.11'",
-    "tomli>=2.0; python_version<'3.11'",
+    "filelock>=4.3.0",
     "tomlkit>=0.13.2",
 ]
 
@@ -65,7 +62,7 @@ nauro-core = { workspace = true }
 
 # Run mypy from the repository root: the files below resolve against the working directory.
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 files = [
     "packages/nauro/src/nauro",
     "scripts/controlled_decision_reference.py",

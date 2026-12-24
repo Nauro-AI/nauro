@@ -26,7 +26,7 @@ All files are freeform markdown. No database. No JSON for content — JSON only 
 
 ## Stack
 
-- CLI: Python 3.10+, Typer
+- CLI: Python 3.11+, Typer
 - MCP server: local stdio transport (FastMCP), spawned by the MCP client
 - Storage: flat markdown + JSON snapshots
 - Templating: f-strings and Python string templates — no Jinja2

@@ -11,7 +11,7 @@ Thanks for helping. Nauro is maintained by one person, so this guide tries to sa
 
 ## Prerequisites
 
-- Python 3.10 or newer. CI tests 3.10 through 3.14.
+- Python 3.11 or newer. CI tests 3.11 through 3.14.
 - [uv](https://docs.astral.sh/uv/)
 - git
 
@@ -71,7 +71,7 @@ Run `mypy` from the repository root, as shown. To fix formatting, run `uv run --
 
 CI also runs jobs you usually cannot run locally:
 
-- the test suites on Python 3.10 to 3.14
+- the test suites on Python 3.11 to 3.14
 - store and sync tests on macOS and Windows
 - a wheel build and install smoke test
 - `test-paired-server`, a paired job against the hosted server's code. It needs a maintainer credential, so on a pull request from a fork it shows as skipped. That is expected and nothing you need to fix: a maintainer runs it on your exact commits before merging, and again if you push new commits after that.
@@ -136,7 +136,7 @@ Better error text and new tests around these areas are welcome. Changes to their
   - the import-linter contracts in each package's `.importlinter`
 - **Code carries no history.** No dates, issue or pull request numbers, or "this used to break" notes in code or docstrings. That belongs in the commit message and the pull request.
 - **Plain ASCII hyphens** in CLI output and docs. No em-dashes.
-- **Keep Python 3.10 compatibility through nauro 1.23.5.** A later release will raise the minimum Python version to 3.11 for both packages.
+- **The minimum Python version is 3.11** for both packages.
 - **Skill files:** the copies under `.claude/`, `.agents/` and `.cursor/` are generated. Edit the source under `packages/nauro/src/nauro/skills/`; if the skill drift test fails, it prints the command that re-renders each copy.
 - **Standalone skills:** `skills/` holds hand-written skills that work without Nauro. They are edited in place and are not rendered. Only `qa-check` ships in the package, as an exact copy. After you edit `skills/qa-check/`, refresh the copy from the repository root with `rm -rf packages/nauro/src/nauro/skills/qa-check && cp -R skills/qa-check packages/nauro/src/nauro/skills/qa-check`. Never edit the copy.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -235,13 +236,6 @@ def recorded_codex_command() -> tuple[bool, str | None]:
     ``(True, None)`` means a nauro entry exists but records no usable command. A missing config
     is not wired; one that cannot be read or parsed raises UnreadableFileError.
     """
-    import sys
-
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
     path = codex_config_path()
     try:
         with path.open("rb") as f:

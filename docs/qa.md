@@ -6,7 +6,7 @@ It works offline from a checkout. It needs no account, Nauro configuration or mo
 
 ## Run it
 
-You need git, [uv](https://docs.astral.sh/uv/) and Python 3.10 or newer. Installing the dependencies uses the network the first time; running the script does not.
+You need git, [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer. Installing the dependencies uses the network the first time; running the script does not.
 
 ```bash
 git clone https://github.com/Nauro-AI/nauro.git
