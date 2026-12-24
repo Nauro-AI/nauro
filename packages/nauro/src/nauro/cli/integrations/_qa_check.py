@@ -3,19 +3,20 @@
 A copy Nauro did not install is never changed. Every place a client may read the skill from is
 inspected before anything is written, and one doubtful place stops every change: a link, a path
 that cannot be read, or an install folder that is also a project's or the other client's. Nauro
-writes only into an empty folder and leaves a record there: the folder's file number and each
-file's digest. The folder is Nauro's while that record still describes it, so a copy of the
-folder is not. The policy file is written before SKILL.md and removed after it, so no client
-finds the skill without its explicit-invocation policy.
+writes only into an empty folder, the policy file before SKILL.md, and last a record of the
+folder's file number and each file's digest. The folder is Nauro's only while it holds exactly
+those two files as recorded. A missing file may be the user's deletion, so an incomplete folder
+is left alone like any other copy, and a failed write is undone in the same run.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import stat
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from pathlib import Path
 
@@ -38,16 +39,20 @@ class QaClient(Enum):
 
 @dataclass(frozen=True)
 class QaPlace:
-    """A skills folder one client may read ``qa-check`` from; Nauro writes where ``install``."""
+    """A skills folder one client may read ``qa-check`` from; Nauro writes where ``install``.
+    ``repo`` marks a project's folder, and ``active`` is false for a profile not in use.
+    """
 
     client: QaClient
     base: Path
     install: bool = False
-    project: bool = False
+    repo: Path | None = None
+    active: bool = True
+    name: str = QA_SKILL_NAME
 
     @property
     def shown(self) -> Path:
-        return self.base / QA_SKILL_NAME
+        return self.base / self.name
 
 
 class QaFindingKind(Enum):
@@ -56,6 +61,7 @@ class QaFindingKind(Enum):
     SHARED = auto()
     EXISTING_COPY = auto()
     NOT_NAUROS = auto()
+    IN_USE = auto()
 
 
 @dataclass(frozen=True)
@@ -104,7 +110,7 @@ class _Site:
     shown: Path
     folder: Path
     copy: _Copy
-    elsewhere: tuple[tuple[Path, _Copy], ...]
+    elsewhere: tuple[_Seen, ...]
 
 
 @dataclass(frozen=True)
@@ -114,6 +120,7 @@ class QaSurvey:
     folders: dict[QaClient, Path]
     blockers: tuple[QaFinding, ...]
     sites: dict[QaClient, _Site]
+    repos: tuple[Path, ...]
 
 
 class _InstallRecord(BaseModel):
@@ -127,6 +134,10 @@ class _InstallRecord(BaseModel):
 
 class _NotPlainError(Exception):
     """A known path holds something other than the plain file or folder expected there."""
+
+
+class _DanglingError(Exception):
+    """A link above a known folder leads nowhere, so writing below it would create its target."""
 
 
 def _lstat(path: Path) -> os.stat_result | None:
@@ -182,16 +193,14 @@ def _inspect(folder: Path, bundle: dict[str, bytes]) -> _Copy:
     except _NotPlainError:
         return _Copy(_State.OTHER)
     number = os.stat(folder).st_ino
+    digests = {rel: _digest(data) for rel, data in files.items() if data is not None}
     described = (
         record is not None
         and not extra
         and number != 0
         and record.folder == number
-        and all(
-            data is None or record.files.get(rel) == _digest(data) for rel, data in files.items()
-        )
-        # Nauro never leaves SKILL.md without its policy, so that pair is someone's edit.
-        and not (files[QA_CHECK_SKILL_FILE] is not None and files[QA_CHECK_POLICY_FILE] is None)
+        and len(digests) == len(bundle)
+        and record.files == digests
     )
     return _Copy(_State.MANAGED if described else _State.OTHER, current=files == bundle)
 
@@ -203,11 +212,35 @@ def _known_paths(folder: Path) -> tuple[Path, ...]:
 
 
 def _anchored(place: QaPlace) -> Path:
-    """Spell the place's folder under the physical parent of its config root."""
-    root = place.base.parent
-    if root.name in ("", ".."):
-        root = root.resolve()
-    return root.parent.resolve() / root.name / place.base.name / QA_SKILL_NAME
+    """Spell the place's folder under the physical form of what exists above its config root.
+    Folders still missing there keep their names; a link that leads nowhere is refused.
+    """
+    above = place.base.parent
+    tail = [place.base.name, place.name]
+    if above.name not in ("", ".."):
+        tail.insert(0, above.name)
+        above = above.parent
+    while not above.exists():
+        if above.is_symlink():
+            raise _DanglingError(above)
+        if above.name == "..":
+            raise FileNotFoundError(above)
+        tail.insert(0, above.name)
+        above = above.parent
+    return above.resolve().joinpath(*tail)
+
+
+def _other_spellings(place: QaPlace, folder: Path) -> list[QaPlace]:
+    """Entries beside ``folder`` that spell the skill's name in another case."""
+    try:
+        names = sorted(_entries(folder.parent)) if place.name == QA_SKILL_NAME else []
+    except _NotPlainError:
+        return []
+    return [
+        replace(place, name=name, install=False)
+        for name in names
+        if name != QA_SKILL_NAME and name.casefold() == QA_SKILL_NAME
+    ]
 
 
 def _first_link(folder: Path, shown: Path) -> Path | None:
@@ -247,16 +280,17 @@ def _overlaps(seen: list[_Seen]) -> tuple[Path, ...]:
                 same or target.lineage[-1] in other.lineage or other.lineage[-1] in target.lineage
             )
             # One client's user folders may be one folder: an override equal to the default.
-            alias = same and other.place.client is target.place.client and not other.place.project
+            alias = same and other.place.client is target.place.client and other.place.repo is None
             if nested and not alias:
                 paths += [target.place.shown, other.place.shown]
     return tuple(dict.fromkeys(paths))
 
 
 def _site(target: _Seen, seen: list[_Seen]) -> _Site:
+    """Gather the client's other copies, one per folder; a profile in use wins a shared folder."""
     elsewhere = {
-        other.lineage[-1]: (other.place.shown, other.copy)
-        for other in seen
+        other.lineage[-1]: other
+        for other in sorted(seen, key=lambda other: other.place.active)
         if other.place.client is target.place.client
         and other.lineage[-1] != target.lineage[-1]
         and other.copy.state is not _State.EMPTY
@@ -267,17 +301,21 @@ def _site(target: _Seen, seen: list[_Seen]) -> _Site:
 def survey_qa_check(places: Sequence[QaPlace]) -> QaSurvey:
     """Inspect every known place and change nothing; a doubtful place blocks both clients."""
     bundle = load_qa_check_files()
+    pending = list(places)
     seen: list[_Seen] = []
     links: list[Path] = []
     unreadable: list[Path] = []
-    for place in places:
+    for place in pending:
         try:
             folder = _anchored(place)
             link = _first_link(folder, place.shown)
             if link is None:
                 seen.append(_Seen(place, folder, _lineage(folder), _inspect(folder, bundle)))
+                pending += _other_spellings(place, folder)
             else:
                 links.append(link)
+        except _DanglingError as dangling:
+            links.append(dangling.args[0])
         except (OSError, RuntimeError):
             unreadable.append(place.shown)
     found = {
@@ -289,31 +327,27 @@ def survey_qa_check(places: Sequence[QaPlace]) -> QaSurvey:
         folders={place.client: place.shown for place in places if place.install},
         blockers=tuple(QaFinding(kind, paths) for kind, paths in found.items() if paths),
         sites={target.place.client: _site(target, seen) for target in seen if target.place.install},
+        repos=tuple(dict.fromkeys(place.repo for place in places if place.repo is not None)),
     )
 
 
-def _clear(folder: Path) -> list[str]:
-    """Remove Nauro's two files, SKILL.md first, and return the ones that were there."""
-    removed: list[str] = []
-    for rel in (QA_CHECK_SKILL_FILE, QA_CHECK_POLICY_FILE):
-        try:
-            (folder / rel).unlink()
-            removed.append(rel)
-        except FileNotFoundError:
-            continue
-    if _lstat(folder / _POLICY_DIR) is not None:
-        (folder / _POLICY_DIR).rmdir()
-    return removed
+def _withdraw(folder: Path) -> None:
+    """Remove SKILL.md first, then the policy, the record and the folders they leave empty."""
+    for rel in (QA_CHECK_SKILL_FILE, QA_CHECK_POLICY_FILE, RECORD_FILE):
+        (folder / rel).unlink(missing_ok=True)
+    for emptied in (folder / _POLICY_DIR, folder):
+        if _lstat(emptied) is not None:
+            emptied.rmdir()
 
 
-def _fill(folder: Path, bundle: dict[str, bytes]) -> None:
-    """Write the record, then the policy, then SKILL.md, so the skill appears last."""
+def _place(folder: Path, bundle: dict[str, bytes]) -> None:
+    """Write the policy, then SKILL.md, then the record that makes the folder Nauro's."""
     folder.mkdir(parents=True, exist_ok=True)
+    for rel, data in bundle.items():
+        atomic_write_bytes(folder / rel, data)
     digests = {rel: _digest(data) for rel, data in bundle.items()}
     record = _InstallRecord(folder=os.stat(folder).st_ino, files=digests)
     atomic_write_bytes(folder / RECORD_FILE, record.model_dump_json().encode("utf-8"))
-    for rel, data in bundle.items():
-        atomic_write_bytes(folder / rel, data)
 
 
 def _failed(site: _Site, exc: OSError) -> SkillOutcome:
@@ -327,52 +361,65 @@ def install_qa_check(survey: QaSurvey, client: QaClient) -> list[SkillOutcome | 
         return list(survey.blockers)
     site = survey.sites[client]
     if site.elsewhere:
-        return [QaFinding(QaFindingKind.EXISTING_COPY, tuple(path for path, _ in site.elsewhere))]
+        paths = tuple(other.place.shown for other in site.elsewhere)
+        return [QaFinding(QaFindingKind.EXISTING_COPY, paths)]
     if site.copy.state is _State.OTHER:
         return [QaFinding(QaFindingKind.NOT_NAUROS, (site.shown,))]
     bundle = load_qa_check_files()
     if site.copy.current:
         return [SkillOutcome(SkillKind.UNCHANGED, target=site.shown / rel) for rel in bundle]
     try:
-        _clear(site.folder)
-        _fill(site.folder, bundle)
+        if site.copy.state is _State.MANAGED:
+            _withdraw(site.folder)
+        _place(site.folder, bundle)
     except OSError as exc:
+        with contextlib.suppress(OSError):
+            _withdraw(site.folder)
         return [_failed(site, exc)]
     return [SkillOutcome(SkillKind.WROTE, target=site.shown / rel) for rel in bundle]
 
 
-def remove_qa_check(survey: QaSurvey, client: QaClient) -> list[SkillOutcome | QaFinding]:
-    """Remove Nauro's unmodified copy for ``client``, or report why it was left."""
-    if survey.blockers:
+def remove_qa_check(
+    survey: QaSurvey, client: QaClient, *, shared: bool
+) -> list[SkillOutcome | QaFinding]:
+    """Remove Nauro's complete copy for ``client`` unless ``shared``, or report why it was left."""
+    site = survey.sites.get(client)
+    if site is None or (survey.blockers and site.copy.state is not _State.EMPTY):
         return list(survey.blockers)
-    site = survey.sites[client]
+    if site.copy.state is _State.EMPTY:
+        return [SkillOutcome(SkillKind.ABSENT, target=site.shown / QA_CHECK_SKILL_FILE)]
     if site.copy.state is _State.OTHER:
         return [QaFinding(QaFindingKind.NOT_NAUROS, (site.shown,))]
-    removed: list[str] = []
+    if shared:
+        return [QaFinding(QaFindingKind.IN_USE, (site.shown,))]
     try:
-        if site.copy.state is _State.MANAGED:
-            removed = _clear(site.folder)
-            (site.folder / RECORD_FILE).unlink()
-            site.folder.rmdir()
+        _withdraw(site.folder)
     except OSError as exc:
         return [_failed(site, exc)]
-    if not removed:
-        return [SkillOutcome(SkillKind.ABSENT, target=site.shown / QA_CHECK_SKILL_FILE)]
+    removed = (QA_CHECK_SKILL_FILE, QA_CHECK_POLICY_FILE)
     return [SkillOutcome(SkillKind.REMOVED, target=site.shown / rel) for rel in removed]
 
 
 def qa_check_standing(survey: QaSurvey, client: QaClient, *, opted_in: bool) -> QaStanding:
-    """Judge ``client`` for status; a copy Nauro did not install counts only once ``opted_in``."""
+    """Judge what a session of ``client`` finds in each registered repository.
+    A copy in a profile not in use counts for nothing, and one Nauro did not install counts
+    only once ``opted_in``. Every repository must find exactly one copy.
+    """
     if survey.blockers:
         return QaStanding.LEFT_ALONE if opted_in else QaStanding.ABSENT
     site = survey.sites[client]
-    copies = [site.copy, *(copy for _, copy in site.elsewhere)]
-    copies = [copy for copy in copies if copy.state is not _State.EMPTY]
     mine = site.copy.state is _State.MANAGED
-    if not copies or not (opted_in or mine):
+    if not (opted_in or mine):
         return QaStanding.ABSENT
-    if len(copies) > 1:
+    own = [] if site.copy.state is _State.EMPTY else [site.copy]
+    user = own + [o.copy for o in site.elsewhere if o.place.repo is None and o.place.active]
+    views = [
+        user + [o.copy for o in site.elsewhere if o.place.repo == repo] for repo in survey.repos
+    ] or [user]
+    if not any(views):
+        return QaStanding.LEFT_ALONE if site.elsewhere else QaStanding.ABSENT
+    if any(len(view) != 1 for view in views):
         return QaStanding.LEFT_ALONE
-    if copies[0].current:
+    if all(view[0].current for view in views):
         return QaStanding.CURRENT
     return QaStanding.OUTDATED if mine else QaStanding.LEFT_ALONE

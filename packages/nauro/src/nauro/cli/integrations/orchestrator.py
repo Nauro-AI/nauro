@@ -274,28 +274,35 @@ _QA_CHECK_BLOCKERS = {
 }
 
 
-def _qa_check_advice(finding: QaFinding, client: QaClient, *, remove: bool) -> str:
+def _qa_check_advice(finding: QaFinding, client: QaClient, folder: Path, *, remove: bool) -> str:
     """Word one ``qa-check`` finding: what was left alone, why, and what the user can do."""
     paths = ", ".join(str(path) for path in finding.paths)
     rerun = "move it out of every skills folder and re-run to get Nauro's copy"
+    stays = "stays until you move it out of the skills folder"
+    if finding.kind is QaFindingKind.IN_USE:
+        return f"  preserved {paths} (other projects or uncertain registry evidence)"
     if finding.kind is QaFindingKind.NOT_NAUROS:
         kept = (
             f"  qa-check: left {paths} as it is. It does not match a Nauro install record, "
             "so Nauro does not update or remove it"
         )
-        return (
-            f"{kept}." if remove else f"{kept}, even with --force-overwrite. Keep it, or {rerun}."
-        )
+        if remove:
+            return f"{kept}. It {stays}."
+        return f"{kept}, even with --force-overwrite. Keep it, or {rerun}."
     if finding.kind is QaFindingKind.EXISTING_COPY:
         return (
             f"  qa-check: nothing changed for {client.value}. A copy already exists in {paths}, "
             f"and Nauro does not add or update one beside it. Keep it, or {rerun}."
         )
-    by_hand = "" if remove else _QA_CHECK_BY_HAND
+    blocked = f"{client.value}: {_QA_CHECK_BLOCKERS[finding.kind]} ({paths})"
+    if remove:
+        return (
+            f"  qa-check: nothing removed for {blocked}. Nauro left {folder} alone; a copy "
+            f"there {stays}."
+        )
     return (
-        f"  qa-check: nothing changed for {client.value}: {_QA_CHECK_BLOCKERS[finding.kind]} "
-        f"({paths}). Nauro changes qa-check only when every known location is a separate plain "
-        f"folder.{by_hand}"
+        f"  qa-check: nothing changed for {blocked}. Nauro changes qa-check only when every "
+        f"known location is a separate plain folder.{_QA_CHECK_BY_HAND}"
     )
 
 
@@ -305,12 +312,13 @@ def _qa_check_lines(
     """Install or remove ``qa-check`` for one client, turning each finding into advice."""
     if survey is None:
         return []
-    if remove and not clear_user_scope:
-        folder = survey.folders[client]
-        return [RawLine(f"  preserved {folder} (other projects or uncertain registry evidence)")]
-    results = remove_qa_check(survey, client) if remove else install_qa_check(survey, client)
+    if remove:
+        results = remove_qa_check(survey, client, shared=not clear_user_scope)
+    else:
+        results = install_qa_check(survey, client)
+    folder = survey.folders[client]
     return [
-        RawLine(_qa_check_advice(result, client, remove=remove))
+        RawLine(_qa_check_advice(result, client, folder, remove=remove))
         if isinstance(result, QaFinding)
         else result
         for result in results

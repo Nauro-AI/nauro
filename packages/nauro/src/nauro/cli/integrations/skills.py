@@ -39,20 +39,20 @@ def legacy_codex_skill_dir() -> Path:
 
 def survey_qa_check_places(project_repos: Sequence[Path]) -> QaSurvey:
     """Inspect every folder Claude Code or Codex may read ``qa-check`` from, changing none.
-    Nauro installs into the active Claude profile and ``~/.agents/skills``; the default
-    profiles, the former Codex skills folders and each project's folders are only read.
+    Nauro installs into the active Claude profile and ``~/.agents/skills``. The former Codex
+    folder, each project's folders and the default profiles, used or not, are only read.
     """
     home = Path.home()
     places = [
         QaPlace(QaClient.CLAUDE, claude_skill_dir(), install=True),
-        QaPlace(QaClient.CLAUDE, home / ".claude" / "skills"),
+        QaPlace(QaClient.CLAUDE, home / ".claude" / "skills", active=False),
         QaPlace(QaClient.CODEX, codex_skill_dir(), install=True),
         QaPlace(QaClient.CODEX, legacy_codex_skill_dir()),
-        QaPlace(QaClient.CODEX, home / ".codex" / "skills"),
+        QaPlace(QaClient.CODEX, home / ".codex" / "skills", active=False),
     ]
     for repo in project_repos:
-        places.append(QaPlace(QaClient.CLAUDE, repo / ".claude" / "skills", project=True))
-        places.append(QaPlace(QaClient.CODEX, repo / ".agents" / "skills", project=True))
+        places.append(QaPlace(QaClient.CLAUDE, repo / ".claude" / "skills", repo=repo))
+        places.append(QaPlace(QaClient.CODEX, repo / ".agents" / "skills", repo=repo))
     return survey_qa_check(places)
 
 
