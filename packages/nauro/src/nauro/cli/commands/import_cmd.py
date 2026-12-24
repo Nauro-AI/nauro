@@ -688,7 +688,9 @@ def _echo_adr_summary(project_name: str, store_path: Path, counts: dict[str, Any
     for name in counts.get("_replaced_files", []):
         typer.echo(f"    - {name}: not valid UTF-8, some characters were replaced")
     for name in counts.get("_unclosed_fence_files", []):
-        typer.echo(f"    - {name}: Context or Decision ends inside a code block, text may be missing")
+        typer.echo(
+            f"    - {name}: Context or Decision ends inside a code block, text may be missing"
+        )
     typer.echo(f"  {counts['skipped']} ADR(s) skipped")
     for reason in counts.get("_skipped_reasons", []):
         typer.echo(f"    - {reason}")

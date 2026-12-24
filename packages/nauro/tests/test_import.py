@@ -1345,6 +1345,21 @@ def test_import_adr_unclosed_fence_stored_bytes_unchanged(scaffolded_store: Path
     assert actual == expected.replace("\n", os.linesep).encode("utf-8")
 
 
+def test_import_adr_complete_context_and_unclosed_decision_fence(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adr"
+    adr_dir.mkdir()
+    (adr_dir / "0001-decision-cut.md").write_text(
+        "# Decision cut\n\n## Context\n\nAll good here.\n\n## Decision\n\n```sh\n## cut\n```\n",
+        encoding="utf-8",
+    )
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+    assert result.exit_code == 0, result.output
+    assert (
+        "0001-decision-cut.md: Context or Decision ends inside a code block, text may be missing"
+        in result.output
+    )
+
+
 def test_import_adr_utf16_is_skipped_with_encoding_reason(tmp_path: Path, monkeypatch):
     """A UTF-16 ADR has a title the reader cannot see; the reason names the encoding."""
     adr_dir = tmp_path / "adr"
