@@ -17,7 +17,7 @@ You do not need Nauro, its MCP tools, or a Nauro account to work on this reposit
 
 - The `@AGENTS.md` import above loads a file that `nauro sync` generates on maintainer machines. It is gitignored, so it is absent from your clone. That is expected; do not create or commit it.
 - `.claude/skills/`, `.agents/skills/` and `.cursor/rules/` hold rendered copies of the bundled skills. Edit the sources in `packages/nauro/src/nauro/skills/`, then run the re-render command that `packages/nauro/tests/test_skills_drift.py` prints. The skills call Nauro tools, so do not run them while contributing unless you have Nauro set up.
-- `skills/` holds standalone hand-written skills. Edit them in place; they are not rendered or shipped in the package.
+- `skills/` holds standalone hand-written skills. Edit them in place; they are not rendered. Only `skills/qa-check/` ships in the package, as a byte copy: see the Standalone skills rule in [CONTRIBUTING.md](CONTRIBUTING.md#house-rules).
 - If `test_public_contract.py` or `test_hosted_consumer_contract.py` fails, do not regenerate the snapshot. Open an issue first; the failure messages say what to include.
 - Before opening a PR, run every command in [Run the CI checks before you push](CONTRIBUTING.md#run-the-ci-checks-before-you-push).
 
@@ -76,7 +76,7 @@ User config lives at `~/.nauro/config.json` (written by `nauro auth login` and o
 Principal commands (run `nauro --help` for the full surface):
 
 - `nauro init <name>` — register a new project in `~/.nauro/`, scaffold the store, associate repo paths
-- `nauro adopt` — adopt an existing repo: register it, wire MCP across surfaces, install the `/nauro-adopt` skill (`--with-skills` adds the four opt-in skills; `--with-subagents` adds the five bundled subagents)
+- `nauro adopt` — adopt an existing repo: register it, wire MCP across surfaces, install the `/nauro-adopt` skill (`--with-skills` adds the four opt-in skills, plus the standalone `qa-check` skill for Claude Code and Codex; `--with-subagents` adds the five bundled subagents)
 - `nauro attach <project_id>` — associate the current repo with an existing cloud project (`--generation` installs an initial generation replica)
 - `nauro reconnect` — connect or recover the project already named by this repository's `.nauro/config.json`
 - `nauro link` — promote a local-only project to cloud

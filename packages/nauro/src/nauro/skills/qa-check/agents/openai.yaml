@@ -1,0 +1,5 @@
+interface:
+  display_name: "QA check"
+  short_description: "Choose one justified CLI check for a change"
+policy:
+  allow_implicit_invocation: false

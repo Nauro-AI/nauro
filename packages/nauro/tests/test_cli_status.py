@@ -11,11 +11,13 @@ import nauro.cli.commands.status as status_mod
 from nauro.cli import nauro_command
 from nauro.cli._codex_hooks import _CODEX_HOOK_PROBE_ARGS
 from nauro.cli.integrations import codex_config
+from nauro.cli.integrations._qa_check import QaClient, install_qa_check
 from nauro.cli.integrations.agents import materialize_agents, materialize_agents_cursor_for_repo
 from nauro.cli.integrations.skills import (
     materialize_skills_claude_code,
     materialize_skills_codex,
     materialize_skills_cursor_for_repo,
+    survey_qa_check_places,
 )
 from nauro.cli.main import app
 from nauro.store.registry import register_project_v2
@@ -67,6 +69,9 @@ def _wire_codex_hooks(repo, *, command="nauro", events=("SessionStart", "Subagen
 def _install_workflow_artifacts(repos: list[Path] | None = None) -> None:
     materialize_skills_claude_code(remove=False, with_skills=True)
     materialize_skills_codex(remove=False, with_skills=True)
+    qa_check = survey_qa_check_places([])
+    for client in QaClient:
+        install_qa_check(qa_check, client)
     materialize_agents("claude_code", remove=False)
     materialize_agents("codex", remove=False)
     for repo in repos if repos is not None else [Path.cwd()]:
@@ -101,7 +106,7 @@ def test_status_reports_current_skills_and_agents_on_all_surfaces(tmp_path, monk
     result = runner.invoke(app, ["status"])
 
     assert result.exit_code == 0
-    assert "Skills        active (Claude 5/5; Cursor 5/5; Codex 5/5)" in result.output
+    assert "Skills        active (Claude 6/6; Cursor 5/5; Codex 6/6)" in result.output
     assert "Workflow      active (Claude 5/5; Cursor 5/5; Codex 5/5)" in result.output
 
 
@@ -132,7 +137,7 @@ def test_status_reports_stale_cursor_rule(tmp_path, monkeypatch):
     result = runner.invoke(app, ["status"])
 
     assert result.exit_code == 0
-    assert "Skills        BROKEN - Claude 5/5; Cursor 4/5; Codex 5/5" in result.output
+    assert "Skills        BROKEN - Claude 5/6; Cursor 4/5; Codex 5/6" in result.output
 
 
 def test_status_reports_stale_cursor_agent(tmp_path, monkeypatch):
@@ -181,7 +186,7 @@ def test_status_reports_stale_skill_without_legacy_copy(tmp_path, monkeypatch):
     result = runner.invoke(app, ["status"])
 
     assert result.exit_code == 0
-    assert "Skills        BROKEN - Claude 5/5; Cursor 5/5; Codex 4/5" in result.output
+    assert "Skills        BROKEN - Claude 6/6; Cursor 5/5; Codex 5/6" in result.output
     assert "differ from this release; run 'nauro setup all --with-skills'" in result.output
 
 
@@ -216,7 +221,7 @@ def test_status_partial_optin_skills_prompt_completion(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert (
-        "Skills        partial (Claude 5/5; Cursor 1/5; Codex 1/5) - "
+        "Skills        partial (Claude 5/6; Cursor 1/5; Codex 1/6) - "
         "run 'nauro setup all --with-skills'" in result.output
     )
 
@@ -233,7 +238,7 @@ def test_status_prior_release_skills_prompt_refresh_on_both_surfaces(tmp_path, m
 
     assert result.exit_code == 0
     assert (
-        "Skills        partial (Claude 4/5; Cursor 5/5; Codex 4/5) - "
+        "Skills        partial (Claude 5/6; Cursor 5/5; Codex 5/6) - "
         "run 'nauro setup all --with-skills'" in result.output
     )
 

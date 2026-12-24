@@ -3,7 +3,7 @@
 import functools
 import json
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,6 +21,7 @@ from nauro.cli._codex_hooks import (
     _parse_codex_hooks,
 )
 from nauro.cli.integrations import codex_config, json_mcp
+from nauro.cli.integrations._qa_check import QaClient, QaStanding, QaSurvey, qa_check_standing
 from nauro.cli.integrations.codex_home import codex_home_override
 from nauro.cli.integrations.cursor import cursor_configuration_found
 from nauro.cli.utils import (
@@ -210,6 +211,7 @@ class _SkillArtifacts:
     core_skills: _SurfacePair
     opt_in_skills: _SurfacePair
     legacy_codex_skills: int
+    qa_check_left_alone: bool = False
 
 
 @dataclass(frozen=True)
@@ -383,7 +385,26 @@ def _count_cursor_rules(repo_paths: list[Path], names: tuple[str, ...]) -> _Prob
     )
 
 
-def _skill_artifacts(repo_paths: list[Path]) -> _Probe[_SkillArtifacts]:
+def _with_qa_check(
+    skills: _Probe[_ArtifactCounts], survey: QaSurvey, client: QaClient
+) -> tuple[_Probe[_ArtifactCounts], QaStanding]:
+    """Add ``qa-check`` to one client's opt-in tally as a single skill.
+    Only the complete current skill is current. A copy Nauro did not install counts beside
+    other opt-in skills only, and a layout Nauro leaves alone counts as not installed.
+    """
+    opted_in = skills.value.present > 0 or bool(skills.unreadable)
+    standing = qa_check_standing(survey, client, opted_in=opted_in)
+    counts = _ArtifactCounts(
+        expected=skills.value.expected + 1,
+        present=skills.value.present + (standing in {QaStanding.CURRENT, QaStanding.OUTDATED}),
+        current=skills.value.current + (standing is QaStanding.CURRENT),
+    )
+    return _Probe(counts, skills.unreadable), standing
+
+
+def _skill_artifacts(
+    repo_paths: list[Path], project_repos: Sequence[Path]
+) -> _Probe[_SkillArtifacts]:
     """Inspect Nauro-owned skills on Claude Code, Cursor, and Codex."""
     from nauro.cli.integrations.skills import (
         OPT_IN_SKILL_NAMES,
@@ -391,14 +412,20 @@ def _skill_artifacts(repo_paths: list[Path]) -> _Probe[_SkillArtifacts]:
         claude_skill_dir,
         codex_skill_dir,
         legacy_codex_skill_dir,
+        survey_qa_check_places,
     )
 
     claude_base = claude_skill_dir()
     codex_base = codex_skill_dir()
+    qa_check = survey_qa_check_places(project_repos)
     core_claude = _count_skills("claude_code", claude_base, SKILL_NAMES)
     core_codex = _count_skills("codex", codex_base, SKILL_NAMES)
-    opt_in_claude = _count_skills("claude_code", claude_base, OPT_IN_SKILL_NAMES)
-    opt_in_codex = _count_skills("codex", codex_base, OPT_IN_SKILL_NAMES)
+    opt_in_claude, qa_claude = _with_qa_check(
+        _count_skills("claude_code", claude_base, OPT_IN_SKILL_NAMES), qa_check, QaClient.CLAUDE
+    )
+    opt_in_codex, qa_codex = _with_qa_check(
+        _count_skills("codex", codex_base, OPT_IN_SKILL_NAMES), qa_check, QaClient.CODEX
+    )
     core_cursor = _count_cursor_rules(repo_paths, SKILL_NAMES)
     opt_in_cursor = _count_cursor_rules(repo_paths, OPT_IN_SKILL_NAMES)
     legacy_paths = [
@@ -413,6 +440,8 @@ def _skill_artifacts(repo_paths: list[Path]) -> _Probe[_SkillArtifacts]:
             claude=opt_in_claude.value, codex=opt_in_codex.value, cursor=opt_in_cursor.value
         ),
         legacy_codex_skills=sum(legacy.value),
+        qa_check_left_alone=bool(qa_check.blockers)
+        or QaStanding.LEFT_ALONE in {qa_claude, qa_codex},
     )
     return _Probe(
         artifacts,
@@ -465,7 +494,7 @@ def _collect_wiring(registry: _RegistryFacts) -> _WiringSnapshot:
         codex=_probe(lambda: _CodexGlobal(*codex_config.recorded_codex_command()), _CodexGlobal()),
         hooks=_probe_each(repos, _repo_codex_hook_state, _NO_CODEX_HOOKS),
         agents=_probe_each(repos, _repo_agents_md, _AgentsMdFile()),
-        skills=_skill_artifacts(cursor_repos),
+        skills=_skill_artifacts(cursor_repos, repos),
         workflow_agents=_agent_artifacts(cursor_repos),
     )
     recorded = snapshot.mcp_commands | snapshot.hook_commands
@@ -662,11 +691,18 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
             "migrate with 'nauro setup all --with-skills' or remove manually",
             failures,
         )
+    left_alone = (
+        "; it will explain which qa-check copies it leaves unchanged"
+        if skills.qa_check_left_alone
+        else ""
+    )
     if core.stale or opt_in.stale:
-        remedy = "nauro setup all --with-skills" if opt_in.stale else "nauro setup all"
+        remedy = "nauro setup all'"
+        if opt_in.stale:
+            remedy = f"nauro setup all --with-skills'{left_alone}"
         return _broken_line(
             f"  Skills        BROKEN - {_surface_detail(core, opt_in)}; installed Nauro "
-            f"skill files differ from this release; run '{remedy}'",
+            f"skill files differ from this release; run '{remedy}",
             failures,
         )
     if failures:
@@ -685,7 +721,7 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
     if not opt_in.fully_current:
         return (
             f"  Skills        partial ({_surface_detail(core, opt_in)}) - "
-            "run 'nauro setup all --with-skills'"
+            f"run 'nauro setup all --with-skills'{left_alone}"
         )
     return f"  Skills        active ({_surface_detail(core, opt_in)})"
 

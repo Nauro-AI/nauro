@@ -206,6 +206,7 @@ def _install_into_adopted_repo(
         with_subagents=with_subagents,
         force_overwrite=force_overwrite,
         with_skills=with_skills,
+        qa_checkout=repo_root,
     )
     failed = echo_outcomes(outcomes)
     echo_install_notices(with_skills, with_subagents)
