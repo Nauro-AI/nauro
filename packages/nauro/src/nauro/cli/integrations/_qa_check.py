@@ -7,10 +7,10 @@ writes only into an empty folder, the policy file before SKILL.md, and last a re
 folder's file number and each file's digest. The folder is Nauro's only while it holds exactly
 those two files as recorded. A missing file may be the user's deletion, so an incomplete folder
 is left alone like any other copy, and a failed write removes only what that run created.
-In another registered project, and in the Git work tree and adopted checkout around each of
-this project's repositories and the folder a command runs in, only the two known folders are
-checked, for a link, an overlap or anything inside under any letter case of the name, and
-nothing in them is read.
+In another registered project, and in the Git work tree and adopted checkout around each
+registered repository and the folder a command runs in, only the two known folders are checked,
+for a link, an overlap or anything inside under any letter case of the name, and nothing in
+them is read, also when a user folder is the same folder.
 """
 
 from __future__ import annotations
@@ -326,18 +326,27 @@ def survey_qa_check(places: Sequence[QaPlace]) -> QaSurvey:
     doubts: dict[QaFindingKind, list[tuple[QaClient, Path]]] = {
         kind: [] for kind in (QaFindingKind.LINK, QaFindingKind.UNREADABLE, QaFindingKind.SHARED)
     }
+    located: list[tuple[QaPlace, Path, list[tuple[object, ...]]]] = []
     for place in pending:
         try:
             folder = _anchored(place)
             link = _first_link(folder, place.shown)
             if link is None:
-                copy = _inspect(folder, None if place.other_project else bundle)
-                seen.append(_Seen(place, folder, _lineage(folder), copy))
+                located.append((place, folder, _lineage(folder)))
                 pending += _other_spellings(place, folder)
             else:
                 doubts[QaFindingKind.LINK].append((place.client, link))
         except _DanglingError as dangling:
             doubts[QaFindingKind.LINK].append((place.client, dangling.args[0]))
+        except (OSError, RuntimeError, ValueError):
+            doubts[QaFindingKind.UNREADABLE].append((place.client, place.shown))
+    # A user folder that is, or lies inside, a folder that is not to be read is not read either.
+    unread = {lineage[-1] for place, _folder, lineage in located if place.other_project}
+    for place, folder, lineage in located:
+        aliased = place.repo is None and not unread.isdisjoint(lineage)
+        try:
+            copy = _inspect(folder, None if place.other_project or aliased else bundle)
+            seen.append(_Seen(place, folder, lineage, copy))
         except (OSError, RuntimeError, ValueError):
             doubts[QaFindingKind.UNREADABLE].append((place.client, place.shown))
     doubts[QaFindingKind.SHARED] = [(place.client, place.shown) for place in _overlaps(seen)]

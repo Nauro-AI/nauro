@@ -369,12 +369,12 @@ def _qa_check_survey(
     project_repos: list[Path], current_project_key: str | None, checkout: Path | None
 ) -> QaSurvey:
     """Inspect this project's places and, without reading them, the two known folders of every
-    other registered repository and of the checkouts around this project's repositories and
+    other registered repository and of the checkouts around every registered repository and
     ``checkout``. A registry or a checkout that cannot be made out stops the change."""
     others = _other_projects_repos(current_project_key)
     unsure = [] if others is not None else [QaFinding(QaFindingKind.REGISTRY, (registry_file(),))]
     roots: list[Path] = []
-    for start in (*project_repos, *([] if checkout is None else [checkout])):
+    for start in (*project_repos, *(others or []), *([] if checkout is None else [checkout])):
         try:
             roots += _checkout_roots(start)
         except (OSError, RuntimeError) as exc:

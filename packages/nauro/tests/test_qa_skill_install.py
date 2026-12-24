@@ -950,6 +950,68 @@ def test_the_folder_holding_nauros_own_config_is_not_taken_for_a_checkout(
     assert all(installed(folder) for folder in dests)
 
 
+def adopt_other(folder: Path) -> Path:
+    """Adopt ``folder`` as a second project, ``other``, and return to where the caller stood."""
+    here = Path.cwd()
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chdir(folder)
+    assert run("adopt", "--name", "other").exit_code == 0
+    os.chdir(here)
+    return folder
+
+
+def test_the_work_tree_above_another_projects_subfolder_is_inspected(tmp_path, repo, dests):
+    top = tmp_path / "top"
+    top.mkdir()
+    git_init(top)
+    adopt_other(top / "package")
+    link = top / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(dests[0] / "SKILL.md")
+    before = qa_tree(tmp_path)
+
+    result = run(*INSTALL)
+
+    assert result.exit_code == 0, result.output
+    assert qa_tree(tmp_path) == before
+    assert not link.exists()
+    assert len(qa_lines(result)) == 2
+    assert all(f"is a link or junction ({link})" in line for line in qa_lines(result))
+
+
+@pytest.mark.parametrize(
+    ("variable", "root", "name", "said"),
+    [
+        ("CLAUDE_CONFIG_DIR", ".claude", "qa-check", "known skills folders overlap"),
+        ("CLAUDE_CONFIG_DIR", ".claude", "QA-Check", "known skills folders overlap"),
+        ("CODEX_HOME", ".agents", "qa-check", "nothing changed for Codex. A copy already exists"),
+    ],
+    ids=["claude profile", "claude profile, other case", "codex home"],
+)
+def test_a_profile_inside_another_project_does_not_get_that_projects_copy_read(
+    variable, root, name, said, tmp_path, monkeypatch, repo
+):
+    other = tmp_path / "other"
+    other.mkdir()
+    git_init(other)
+    adopt_other(other)
+    copy = other / root / "skills" / name
+    copy.mkdir(parents=True)
+    (copy / "SKILL.md").write_bytes(b"theirs\n")
+    monkeypatch.setenv(variable, str(other / root))
+    opened: list[Path] = []
+    read_bytes = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda self: opened.append(self) or read_bytes(self))
+
+    result = run(*INSTALL)
+    theirs = [path for path in opened if other in path.parents]
+
+    assert result.exit_code == 0, result.output
+    assert theirs == []
+    assert any(said in line for line in qa_lines(result))
+    assert tree(copy) == {"SKILL.md": b"theirs\n"}
+
+
 def _moved_checkout_of_another_project(tmp_path: Path, repo: Path) -> Path:
     other = tmp_path / "other"
     other.mkdir()
