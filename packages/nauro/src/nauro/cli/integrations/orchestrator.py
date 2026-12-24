@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from nauro.cli.integrations._qa_check import (
@@ -51,8 +52,9 @@ from nauro.setup.outcomes import (
     RawLine,
     WriteFailure,
 )
+from nauro.store.home import registry_file
 from nauro.store.local_files import UnreadableFileError
-from nauro.store.registry import get_repo_paths
+from nauro.store.registry import StoreBindingError, get_project_entry_v2, get_repo_paths
 from nauro.store.resolution import resolve_from_cwd
 from nauro.sync.generation_guidance import check_guidance_available
 from nauro.templates.agents_md import remove_generated_agents_md
@@ -269,7 +271,7 @@ _QA_CHECK_BY_HAND = (
 )
 _QA_CHECK_BLOCKERS = {
     QaFindingKind.LINK: "a known skills path is a link or junction",
-    QaFindingKind.UNREADABLE: "a known skills folder could not be inspected",
+    QaFindingKind.UNREADABLE: "a known location could not be inspected",
     QaFindingKind.SHARED: "known skills folders overlap",
 }
 
@@ -304,6 +306,24 @@ def _qa_check_advice(finding: QaFinding, client: QaClient, folder: Path, *, remo
         f"  qa-check: nothing changed for {blocked}. Nauro changes qa-check only when every "
         f"known location is a separate plain folder.{_QA_CHECK_BY_HAND}"
     )
+
+
+def _qa_check_survey(project_repos: list[Path], current_project_key: str | None) -> QaSurvey:
+    """Inspect this project's places and the two known folders of every other registered repo.
+    A registry that cannot name those repositories stops every user-wide ``qa-check`` change.
+    """
+    keys = _registered_project_keys()
+    try:
+        others = sorted((keys or set()) - {current_project_key})
+        entries = [get_project_entry_v2(key) for key in others]
+    except StoreBindingError:
+        keys, entries = None, []
+    repos = [Path(path) for entry in entries if entry is not None for path in entry.repo_paths]
+    survey = survey_qa_check_places(project_repos, repos)
+    if keys is not None:
+        return survey
+    unread = QaFinding(QaFindingKind.UNREADABLE, (registry_file(),))
+    return replace(survey, blockers=(*survey.blockers, unread))
 
 
 def _qa_check_lines(
@@ -533,7 +553,7 @@ def setup_all_surfaces(
         else clear_user_scope_override is not False
     )
     # Both clients act on one inspection made before either of them writes.
-    qa_check = survey_qa_check_places(project_repos) if with_skills else None
+    qa_check = _qa_check_survey(project_repos, current_project_key) if with_skills else None
 
     outcomes: list[ArtifactOutcome] = []
     outcomes.extend(

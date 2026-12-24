@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -22,9 +23,11 @@ from typer.testing import CliRunner
 
 from nauro.cli._setup_options import FORCE_OVERWRITE_OPTION, WITH_SKILLS_OPTION
 from nauro.cli.integrations import _qa_check
+from nauro.cli.integrations._qa_check import QaClient, QaFindingKind, QaPlace
 from nauro.cli.integrations.skills import OPT_IN_SKILL_NAMES
 from nauro.cli.main import app
 from nauro.skills import load_qa_check_files
+from nauro.store.home import registry_file
 from nauro.store.registry import register_project_v2
 from nauro.templates.scaffolds import scaffold_project_store
 from tests._ansi import strip_ansi
@@ -530,6 +533,38 @@ def test_status_counts_what_each_repository_of_the_project_finds(tmp_path, monke
     assert f"  Skills        partial (Claude 5/6; Codex 6/6) - {LEFT_ALONE}" in twice
 
 
+def test_a_repository_registered_in_two_letter_cases_is_counted_once(tmp_path, monkeypatch, home):
+    if not folds_case(tmp_path):
+        pytest.skip("needs a volume that ignores case")
+    one = tmp_path / "one"
+    one.mkdir()
+    git_init(one)
+    _pid, store = register_project_v2("demo", [one, tmp_path / "ONE"])
+    scaffold_project_store("demo", store)
+    monkeypatch.chdir(one)
+    shutil.copytree(STANDALONE, one / ".claude" / "skills" / "qa-check")
+
+    assert run(*INSTALL).exit_code == 0
+
+    assert "  Skills        active (Claude 6/6; Codex 6/6)" in run("status", "--no-probe").output
+
+
+def test_a_doubt_about_one_client_keeps_the_other_clients_count(repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    link = repo / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(repo / "absent.md")
+
+    status = run("status", "--no-probe").output
+    counts = json.loads(run("status", "--json", "--no-probe").stdout)["skills"]["opt_in"]
+
+    assert f"  Skills        partial (Claude 6/6; Codex 5/6) - {LEFT_ALONE}" in status
+    full = len(OPT_IN_SKILL_NAMES) + 1
+    assert (counts["claude"]["present"], counts["claude"]["current"]) == (full, full)
+    assert (counts["codex"]["present"], counts["codex"]["current"]) == (full - 1, full - 1)
+    assert "nothing changed for Claude Code: a known skills path is a link" in run(*INSTALL).output
+
+
 def test_a_sibling_in_another_letter_case_counts_as_a_copy(tmp_path, home, repo, dests):
     if folds_case(tmp_path):
         pytest.skip("needs a volume that tells letter cases apart")
@@ -573,6 +608,79 @@ def test_a_manual_copy_does_not_change_a_core_only_status(repo, dests):
     assert status == before
     assert "opt-in skills not installed - 'nauro setup all --with-skills' adds them" in status
     assert "  Workflow      not installed (opt-in)" in status
+
+
+# ── other registered projects ───────────────────────────────────────────────
+
+
+@pytest.fixture
+def second(tmp_path, monkeypatch, repo) -> Path:
+    """A second repository to adopt as another project; ``repo`` stays registered as the first."""
+    second = tmp_path / "second"
+    second.mkdir()
+    git_init(second)
+    monkeypatch.chdir(second)
+    return second
+
+
+def test_a_link_in_another_registered_project_stops_the_install(tmp_path, repo, second, dests):
+    link = repo / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(dests[0] / "SKILL.md")
+    before = qa_tree(tmp_path)
+
+    result = run("adopt", "--name", "second", "--with-skills")
+
+    assert result.exit_code == 0, result.output
+    assert qa_tree(tmp_path) == before
+    assert not link.exists()
+    assert qa_lines(result) == [
+        f"  qa-check: nothing changed for {client}: a known skills path is a link or junction "
+        f"({link}). Nauro changes qa-check only when every known location is a separate plain "
+        f"folder.{BY_HAND}"
+        for client in ("Claude Code", "Codex")
+    ]
+
+
+def test_a_copy_in_another_registered_project_blocks_a_second_one_unread(
+    tmp_path, repo, second, dests
+):
+    copy = repo / ".claude" / "skills" / "qa-check"
+    shutil.copytree(STANDALONE, copy)
+    shutil.copytree(STANDALONE, repo / ".agents" / "skills" / "QA-Check-notes")
+    before = qa_tree(tmp_path)
+    (copy / "SKILL.md").chmod(0)
+    try:
+        result = run("adopt", "--name", "second", "--with-skills")
+    finally:
+        (copy / "SKILL.md").chmod(0o644)
+
+    assert result.exit_code == 0, result.output
+    assert f"nothing changed for Claude Code. A copy already exists in {copy}," in result.output
+    assert not dests[0].exists()
+    assert installed(dests[1])
+    mine = dests[1].relative_to(tmp_path).as_posix()
+    assert {k: v for k, v in qa_tree(tmp_path).items() if not k.startswith(mine)} == before
+    status = run("status", "--no-probe").output
+    assert "  Skills        partial (Claude 5/6; Codex 6/6) - " in status
+    assert LEFT_ALONE not in status
+
+
+def test_a_registry_that_cannot_name_other_projects_repositories_stops_the_install(
+    tmp_path, repo, dests
+):
+    registry = json.loads(registry_file().read_text(encoding="utf-8"))
+    registry["projects"]["01BROKEN0000000000000000000"] = {"name": "broken", "mode": "cloud"}
+    registry_file().write_text(json.dumps(registry), encoding="utf-8")
+
+    result = run(*INSTALL)
+
+    assert qa_tree(tmp_path) == {}
+    assert [line.split(". ")[0] for line in qa_lines(result)] == [
+        f"  qa-check: nothing changed for {client}: a known location could not be inspected "
+        f"({registry_file()})"
+        for client in ("Claude Code", "Codex")
+    ]
 
 
 # ── layouts Nauro declines to judge ─────────────────────────────────────────
@@ -656,7 +764,7 @@ def _profile_below_a_link_that_leads_nowhere(tmp_path, home, repo, monkeypatch):
 def _profile_through_a_missing_folder(tmp_path, home, repo, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", f"{home}/missing/../.claude")
     unresolved = f"{home}/missing/../.claude/skills/qa-check"
-    return "a known skills folder could not be inspected", [unresolved]
+    return "a known location could not be inspected", [unresolved]
 
 
 def _folder_that_cannot_be_read(tmp_path, home, repo, monkeypatch):
@@ -665,7 +773,7 @@ def _folder_that_cannot_be_read(tmp_path, home, repo, monkeypatch):
     folder = home / ".agents" / "skills" / "qa-check"
     shutil.copytree(STANDALONE, folder)
     folder.chmod(0)
-    return "a known skills folder could not be inspected", [folder]
+    return "a known location could not be inspected", [folder]
 
 
 @pytest.mark.parametrize(
@@ -725,6 +833,29 @@ def test_a_doubtful_layout_stops_every_qa_check_change(layout, tmp_path, monkeyp
     finally:
         if layout is _folder_that_cannot_be_read:
             named[0].chmod(0o755)
+
+
+def test_a_path_with_nothing_existing_above_it_is_reported_not_walked_forever(monkeypatch):
+    place = QaPlace(QaClient.CODEX, Path("/offline/repo/.agents/skills"), install=True)
+    volume = [Path("/"), *reversed(place.base.parents), place.base]
+    asked: list[Path] = []
+    real = Path.exists
+
+    def exists(self: Path) -> bool:
+        if self not in volume:
+            return real(self)
+        asked.append(self)
+        assert len(asked) < 50, "the walk above a missing volume did not stop"
+        return False
+
+    monkeypatch.setattr(Path, "exists", exists)
+
+    survey = _qa_check.survey_qa_check([place])
+
+    assert [(found.kind, found.paths) for found in survey.blockers] == [
+        (QaFindingKind.UNREADABLE, (place.shown,))
+    ]
+    assert survey.sites == {}
 
 
 def test_a_refused_removal_names_the_copy_that_stays(tmp_path, home, repo, dests):
@@ -838,14 +969,37 @@ def test_a_failed_install_is_undone_and_never_shows_the_skill_without_its_policy
     assert all(installed(folder) for folder in dests)
 
 
+@pytest.mark.parametrize("locked", [True, False], ids=["read-only", "write-fails"])
+def test_a_failed_install_keeps_an_empty_folder_that_was_already_there(
+    locked, monkeypatch, repo, dests
+):
+    for folder in dests:
+        folder.mkdir(parents=True)
+    if locked:
+        dests[1].chmod(0o555)
+    else:
+        monkeypatch.setattr(_qa_check, "atomic_write_bytes", write_fails)
+    try:
+        result = run(*INSTALL)
+
+        assert result.exit_code == 1
+        assert f"could not write {dests[1]}" in result.output
+        assert dests[1].is_dir() and not list(dests[1].iterdir())
+        assert stat.S_IMODE(dests[1].stat().st_mode) == (0o555 if locked else 0o755)
+        assert installed(dests[0]) is locked
+        assert dests[0].is_dir()
+    finally:
+        dests[1].chmod(0o755)
+
+
+def write_fails(path: Path, data: bytes) -> None:
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
 def test_a_failed_refresh_leaves_no_half_written_folder(monkeypatch, repo, dests):
     for folder in dests:
         write_recorded(folder, OLDER, OLDER)
-
-    def write(path: Path, data: bytes) -> None:
-        raise OSError(errno.ENOSPC, "No space left on device")
-
-    monkeypatch.setattr(_qa_check, "atomic_write_bytes", write)
+    monkeypatch.setattr(_qa_check, "atomic_write_bytes", write_fails)
     result = run(*INSTALL)
 
     assert result.exit_code == 1

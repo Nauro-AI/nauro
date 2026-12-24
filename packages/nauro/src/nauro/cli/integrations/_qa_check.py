@@ -6,7 +6,9 @@ that cannot be read, or an install folder that is also a project's or the other 
 writes only into an empty folder, the policy file before SKILL.md, and last a record of the
 folder's file number and each file's digest. The folder is Nauro's only while it holds exactly
 those two files as recorded. A missing file may be the user's deletion, so an incomplete folder
-is left alone like any other copy, and a failed write is undone in the same run.
+is left alone like any other copy, and a failed write removes only what that run created.
+In another registered project only the two known folders are checked, for a link, an overlap
+or anything inside, and nothing in them is read.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ class QaClient(Enum):
 class QaPlace:
     """A skills folder one client may read ``qa-check`` from; Nauro writes where ``install``.
     ``repo`` marks a project's folder, and ``active`` is false for a profile not in use.
+    Under ``other_project`` the folder belongs to another registered project and is not read.
     """
 
     client: QaClient
@@ -49,6 +52,7 @@ class QaPlace:
     repo: Path | None = None
     active: bool = True
     name: str = QA_SKILL_NAME
+    other_project: bool = False
 
     @property
     def shown(self) -> Path:
@@ -66,10 +70,11 @@ class QaFindingKind(Enum):
 
 @dataclass(frozen=True)
 class QaFinding:
-    """Why ``qa-check`` was left as it is, with the paths that say so."""
+    """Why ``qa-check`` was left as it is, the paths that say so and whose places they are."""
 
     kind: QaFindingKind
     paths: tuple[Path, ...]
+    clients: frozenset[QaClient] = frozenset()
 
 
 class QaStanding(Enum):
@@ -102,6 +107,11 @@ class _Seen:
     lineage: list[tuple[object, ...]]
     copy: _Copy
 
+    @property
+    def repo(self) -> tuple[object, ...] | None:
+        """The identity of the repository a project's folder lies in, however it is spelled."""
+        return None if self.place.repo is None else self.lineage[-4]
+
 
 @dataclass(frozen=True)
 class _Site:
@@ -120,7 +130,7 @@ class QaSurvey:
     folders: dict[QaClient, Path]
     blockers: tuple[QaFinding, ...]
     sites: dict[QaClient, _Site]
-    repos: tuple[Path, ...]
+    repos: tuple[tuple[object, ...], ...]
 
 
 class _InstallRecord(BaseModel):
@@ -181,12 +191,16 @@ def _record(raw: bytes | None) -> _InstallRecord | None:
         return None
 
 
-def _inspect(folder: Path, bundle: dict[str, bytes]) -> _Copy:
-    """Classify ``folder``: empty, an install Nauro's record still describes, or anything else."""
+def _inspect(folder: Path, bundle: dict[str, bytes] | None) -> _Copy:
+    """Classify ``folder``: empty, an install Nauro's record still describes, or anything else.
+    Without ``bundle`` nothing inside is read, and whatever is there is anything else.
+    """
     try:
         names = _entries(folder)
         if not names:
             return _Copy(_State.EMPTY)
+        if bundle is None:
+            return _Copy(_State.OTHER)
         files = {rel: _read(folder / rel) for rel in bundle}
         record = _record(_read(folder / RECORD_FILE))
         extra = (names - _KNOWN_ENTRIES) | (_entries(folder / _POLICY_DIR) - {_POLICY_NAME})
@@ -213,7 +227,8 @@ def _known_paths(folder: Path) -> tuple[Path, ...]:
 
 def _anchored(place: QaPlace) -> Path:
     """Spell the place's folder under the physical form of what exists above its config root.
-    Folders still missing there keep their names; a link that leads nowhere is refused.
+    Folders still missing there keep their names; a link that leads nowhere is refused, and so
+    is a path with nothing that exists above it.
     """
     above = place.base.parent
     tail = [place.base.name, place.name]
@@ -223,7 +238,7 @@ def _anchored(place: QaPlace) -> Path:
     while not above.exists():
         if above.is_symlink():
             raise _DanglingError(above)
-        if above.name == "..":
+        if above.name == ".." or above.parent == above:
             raise FileNotFoundError(above)
         tail.insert(0, above.name)
         above = above.parent
@@ -232,8 +247,10 @@ def _anchored(place: QaPlace) -> Path:
 
 def _other_spellings(place: QaPlace, folder: Path) -> list[QaPlace]:
     """Entries beside ``folder`` that spell the skill's name in another case."""
+    if place.name != QA_SKILL_NAME or place.other_project:
+        return []
     try:
-        names = sorted(_entries(folder.parent)) if place.name == QA_SKILL_NAME else []
+        names = sorted(_entries(folder.parent))
     except _NotPlainError:
         return []
     return [
@@ -268,9 +285,9 @@ def _lineage(folder: Path) -> list[tuple[object, ...]]:
     return ids
 
 
-def _overlaps(seen: list[_Seen]) -> tuple[Path, ...]:
-    """Folders that are, hold or lie inside an install folder they may not share."""
-    paths: list[Path] = []
+def _overlaps(seen: list[_Seen]) -> list[QaPlace]:
+    """Places that are, hold or lie inside an install folder they may not share."""
+    places: list[QaPlace] = []
     for target in seen:
         for other in seen:
             if not target.place.install or other is target:
@@ -280,10 +297,10 @@ def _overlaps(seen: list[_Seen]) -> tuple[Path, ...]:
                 same or target.lineage[-1] in other.lineage or other.lineage[-1] in target.lineage
             )
             # One client's user folders may be one folder: an override equal to the default.
-            alias = same and other.place.client is target.place.client and other.place.repo is None
+            alias = same and other.place.client is target.place.client and other.repo is None
             if nested and not alias:
-                paths += [target.place.shown, other.place.shown]
-    return tuple(dict.fromkeys(paths))
+                places += [target.place, other.place]
+    return places
 
 
 def _site(target: _Seen, seen: list[_Seen]) -> _Site:
@@ -303,31 +320,38 @@ def survey_qa_check(places: Sequence[QaPlace]) -> QaSurvey:
     bundle = load_qa_check_files()
     pending = list(places)
     seen: list[_Seen] = []
-    links: list[Path] = []
-    unreadable: list[Path] = []
+    doubts: dict[QaFindingKind, list[tuple[QaClient, Path]]] = {
+        kind: [] for kind in (QaFindingKind.LINK, QaFindingKind.UNREADABLE, QaFindingKind.SHARED)
+    }
     for place in pending:
         try:
             folder = _anchored(place)
             link = _first_link(folder, place.shown)
             if link is None:
-                seen.append(_Seen(place, folder, _lineage(folder), _inspect(folder, bundle)))
+                copy = _inspect(folder, None if place.other_project else bundle)
+                seen.append(_Seen(place, folder, _lineage(folder), copy))
                 pending += _other_spellings(place, folder)
             else:
-                links.append(link)
+                doubts[QaFindingKind.LINK].append((place.client, link))
         except _DanglingError as dangling:
-            links.append(dangling.args[0])
+            doubts[QaFindingKind.LINK].append((place.client, dangling.args[0]))
         except (OSError, RuntimeError):
-            unreadable.append(place.shown)
-    found = {
-        QaFindingKind.LINK: tuple(dict.fromkeys(links)),
-        QaFindingKind.UNREADABLE: tuple(dict.fromkeys(unreadable)),
-        QaFindingKind.SHARED: _overlaps(seen),
-    }
+            doubts[QaFindingKind.UNREADABLE].append((place.client, place.shown))
+    doubts[QaFindingKind.SHARED] = [(place.client, place.shown) for place in _overlaps(seen)]
+    mine = [found for found in seen if found.repo is not None and not found.place.other_project]
     return QaSurvey(
         folders={place.client: place.shown for place in places if place.install},
-        blockers=tuple(QaFinding(kind, paths) for kind, paths in found.items() if paths),
+        blockers=tuple(
+            QaFinding(
+                kind,
+                tuple(dict.fromkeys(path for _client, path in found)),
+                frozenset(client for client, _path in found),
+            )
+            for kind, found in doubts.items()
+            if found
+        ),
         sites={target.place.client: _site(target, seen) for target in seen if target.place.install},
-        repos=tuple(dict.fromkeys(place.repo for place in places if place.repo is not None)),
+        repos=tuple(dict.fromkeys(found.repo for found in mine if found.repo is not None)),
     )
 
 
@@ -341,13 +365,30 @@ def _withdraw(folder: Path) -> None:
 
 
 def _place(folder: Path, bundle: dict[str, bytes]) -> None:
-    """Write the policy, then SKILL.md, then the record that makes the folder Nauro's."""
-    folder.mkdir(parents=True, exist_ok=True)
-    for rel, data in bundle.items():
-        atomic_write_bytes(folder / rel, data)
+    """Write the policy, then SKILL.md, then the record that makes the folder Nauro's.
+    A failure removes what this call created, SKILL.md before the policy, and nothing else.
+    """
     digests = {rel: _digest(data) for rel, data in bundle.items()}
-    record = _InstallRecord(folder=os.stat(folder).st_ino, files=digests)
-    atomic_write_bytes(folder / RECORD_FILE, record.model_dump_json().encode("utf-8"))
+    made: list[Path] = []
+    try:
+        for path in (folder, folder / _POLICY_DIR):
+            if _lstat(path) is None:
+                path.mkdir(parents=True)
+                made.append(path)
+        for rel, data in bundle.items():
+            made.append(folder / rel)
+            atomic_write_bytes(folder / rel, data)
+        record = _InstallRecord(folder=os.stat(folder).st_ino, files=digests)
+        made.append(folder / RECORD_FILE)
+        atomic_write_bytes(folder / RECORD_FILE, record.model_dump_json().encode("utf-8"))
+    except OSError:
+        with contextlib.suppress(OSError):
+            for path in reversed(made):
+                if path.is_dir():
+                    path.rmdir()
+                else:
+                    path.unlink(missing_ok=True)
+        raise
 
 
 def _failed(site: _Site, exc: OSError) -> SkillOutcome:
@@ -373,8 +414,6 @@ def install_qa_check(survey: QaSurvey, client: QaClient) -> list[SkillOutcome | 
             _withdraw(site.folder)
         _place(site.folder, bundle)
     except OSError as exc:
-        with contextlib.suppress(OSError):
-            _withdraw(site.folder)
         return [_failed(site, exc)]
     return [SkillOutcome(SkillKind.WROTE, target=site.shown / rel) for rel in bundle]
 
@@ -405,16 +444,16 @@ def qa_check_standing(survey: QaSurvey, client: QaClient, *, opted_in: bool) -> 
     A copy in a profile not in use counts for nothing, and one Nauro did not install counts
     only once ``opted_in``. Every repository must find exactly one copy.
     """
-    if survey.blockers:
+    if any(client in blocker.clients for blocker in survey.blockers):
         return QaStanding.LEFT_ALONE if opted_in else QaStanding.ABSENT
     site = survey.sites[client]
     mine = site.copy.state is _State.MANAGED
     if not (opted_in or mine):
         return QaStanding.ABSENT
     own = [] if site.copy.state is _State.EMPTY else [site.copy]
-    user = own + [o.copy for o in site.elsewhere if o.place.repo is None and o.place.active]
+    user = own + [o.copy for o in site.elsewhere if o.repo is None and o.place.active]
     views = [
-        user + [o.copy for o in site.elsewhere if o.place.repo == repo] for repo in survey.repos
+        user + [o.copy for o in site.elsewhere if o.repo == repo] for repo in survey.repos
     ] or [user]
     if not any(views):
         return QaStanding.LEFT_ALONE if site.elsewhere else QaStanding.ABSENT
