@@ -792,6 +792,131 @@ def test_the_checkout_the_command_runs_for_is_inspected_when_the_registry_lacks_
     )
 
 
+def add_worktree(repo: Path, worktree: Path) -> Path:
+    """A second Git work tree of ``repo``; the untracked ``.nauro`` folder does not come along."""
+    author = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    for args in (["commit", "--allow-empty", "-q", "-m", "start"], ["worktree", "add", "-q"]):
+        tail = [str(worktree)] if args[0] == "worktree" else []
+        subprocess.run(["git", *author, *args, *tail], cwd=repo, check=True, capture_output=True)
+    assert (worktree / ".git").is_file() and not (worktree / ".nauro").exists()
+    return worktree
+
+
+@pytest.mark.parametrize(
+    ("where", "named"),
+    [("worktree", True), ("repo/.claude/worktrees/x", True), ("repo/.claude/worktrees/x", False)],
+    ids=["sibling --project", "nested --project", "nested"],
+)
+def test_a_git_work_tree_without_its_own_config_is_inspected(
+    where, named, tmp_path, monkeypatch, repo, dests
+):
+    worktree = add_worktree(repo, tmp_path / where)
+    link = worktree / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(dests[0] / "SKILL.md")
+    before = qa_tree(tmp_path)
+    monkeypatch.chdir(worktree)
+
+    result = run(*INSTALL, *(["--project", "demo"] if named else []))
+
+    assert result.exit_code == 0, result.output
+    assert qa_tree(tmp_path) == before
+    assert not link.exists()
+    assert [line.split(". ")[0] for line in qa_lines(result)] == [
+        f"  qa-check: nothing changed for {client}: a known skills path is a link or junction "
+        f"({link})"
+        for client in ("Claude Code", "Codex")
+    ]
+
+
+@pytest.mark.parametrize("later", [False, True], ids=["adopt", "setup all from elsewhere"])
+def test_the_work_tree_above_an_adopted_subfolder_is_inspected(
+    later, tmp_path, monkeypatch, home, dests
+):
+    package = tmp_path / "top" / "package"
+    package.mkdir(parents=True)
+    git_init(package.parent)
+    monkeypatch.chdir(tmp_path)
+    if later:
+        assert run("adopt", "--repo", str(package), "--name", "demo").exit_code == 0
+    link = package.parent / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(dests[0] / "SKILL.md")
+    before = qa_tree(tmp_path)
+
+    if later:
+        result = run(*INSTALL, "--project", "demo")
+    else:
+        result = run("adopt", "--repo", str(package), "--name", "demo", "--with-skills")
+
+    assert result.exit_code == 0, result.output
+    assert qa_tree(tmp_path) == before
+    assert not link.exists()
+    assert len(qa_lines(result)) == 2
+    assert all(f"is a link or junction ({link})" in line for line in qa_lines(result))
+
+
+def test_a_checkout_that_cannot_be_looked_at_stops_only_qa_check(
+    tmp_path, monkeypatch, repo, dests
+):
+    if os.geteuid() == 0:
+        pytest.skip("root reads through the permission bits")
+    monkeypatch.chdir(tmp_path)
+    checkout = _moved(tmp_path, repo)
+    link = checkout / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(dests[0] / "SKILL.md")
+    monkeypatch.chdir(checkout)
+    (checkout / ".nauro").chmod(0)
+    try:
+        result = run(*INSTALL, "--project", "demo")
+    finally:
+        (checkout / ".nauro").chmod(0o755)
+
+    assert result.exit_code == 0, result.output
+    assert not link.exists() and not dests[0].exists() and not dests[1].exists()
+    assert [line.split(". ")[0] for line in qa_lines(result)] == [
+        f"  qa-check: nothing changed for {client}: a known location could not be inspected "
+        f"({checkout / '.nauro' / 'config.json'})"
+        for client in ("Claude Code", "Codex")
+    ]
+    assert all((dests[0].parent / name / "SKILL.md").is_file() for name in OPT_IN_SKILL_NAMES)
+
+
+def test_a_home_folder_under_git_is_not_taken_for_a_checkout(
+    tmp_path, monkeypatch, home, repo, dests
+):
+    git_init(home)
+    (home / "notes").mkdir()
+    monkeypatch.chdir(home / "notes")
+
+    result = run(*INSTALL, "--project", "demo")
+
+    assert result.exit_code == 0, result.output
+    assert all(installed(folder) for folder in dests)
+
+
+def test_the_folder_holding_nauros_own_config_is_not_taken_for_a_checkout(
+    tmp_path, monkeypatch, home, dests
+):
+    work = tmp_path / "work"
+    monkeypatch.setenv("NAURO_HOME", str(work / ".nauro"))
+    (work / "repo").mkdir(parents=True)
+    git_init(work / "repo")
+    monkeypatch.chdir(work / "repo")
+    assert run("adopt", "--name", "demo").exit_code == 0
+    (work / ".nauro" / "config.json").write_text("{}", encoding="utf-8")
+    (work / ".agents" / "skills" / "qa-check").mkdir(parents=True)
+    (work / ".agents" / "skills" / "qa-check" / "SKILL.md").write_bytes(b"mine\n")
+    (work / "notes").mkdir()
+    monkeypatch.chdir(work / "notes")
+
+    result = run(*INSTALL, "--project", "demo")
+
+    assert result.exit_code == 0, result.output
+    assert all(installed(folder) for folder in dests)
+
+
 def _moved_checkout_of_another_project(tmp_path: Path, repo: Path) -> Path:
     other = tmp_path / "other"
     other.mkdir()

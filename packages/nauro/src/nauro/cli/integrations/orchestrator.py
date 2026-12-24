@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -37,7 +38,7 @@ from nauro.cli.integrations.user_scope import (
     _user_scope_safe_to_clear,
 )
 from nauro.cli.utils import _resolve_project_entry, resolve_target_project
-from nauro.constants import AGENTS_MD
+from nauro.constants import AGENTS_MD, REPO_CONFIG_DIR, REPO_CONFIG_FILENAME
 from nauro.setup.claude_bridge import remove_claude_bridge
 from nauro.setup.outcomes import (
     AgentsMdKind,
@@ -52,10 +53,9 @@ from nauro.setup.outcomes import (
     RawLine,
     WriteFailure,
 )
-from nauro.store.home import registry_file
+from nauro.store.home import config_file, registry_file
 from nauro.store.local_files import UnreadableFileError
 from nauro.store.registry import StoreBindingError, get_project_entry_v2, get_repo_paths
-from nauro.store.repo_config import find_repo_config
 from nauro.store.resolution import resolve_from_cwd
 from nauro.sync.generation_guidance import check_guidance_available
 from nauro.templates.agents_md import remove_generated_agents_md
@@ -333,27 +333,54 @@ def _usable_repo_path(path: str) -> bool:
     return "\0" not in path and Path(path).is_absolute()
 
 
-def _checkout_root(checkout: Path | None) -> list[Path]:
-    """The adopted checkout holding ``checkout``, if any; a working directory may be gone."""
+_CHECKOUT_MARKERS = (".git", f"{REPO_CONFIG_DIR}/{REPO_CONFIG_FILENAME}")
+
+
+def _marks_checkout(marker: Path) -> bool:
+    """Whether ``marker`` is there, itself not followed; Nauro's own config marks no checkout."""
     try:
-        config = find_repo_config(checkout) if checkout is not None else None
-    except (OSError, RuntimeError):
+        os.lstat(marker)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    own = config_file()
+    return not (own.exists() and marker.samefile(own))
+
+
+def _checkout_roots(start: Path) -> list[Path]:
+    """The nearest Git work tree and the nearest adopted checkout at or above ``start``.
+    Neither is sought in or above the home folder, whose skills folders are the user's own. A
+    working directory that is gone has neither; any other failure to look raises ``OSError``."""
+    try:
+        here = start.resolve()
+    except FileNotFoundError:
         return []
-    return [] if config is None else [config.parents[1]]
+    home = Path.home()
+    roots: dict[str, Path] = {}
+    for folder in (here, *here.parents):
+        if folder.exists() and home.exists() and folder.samefile(home):
+            break
+        for marker in _CHECKOUT_MARKERS:
+            if marker not in roots and _marks_checkout(folder / marker):
+                roots[marker] = folder
+    return list(roots.values())
 
 
 def _qa_check_survey(
     project_repos: list[Path], current_project_key: str | None, checkout: Path | None
 ) -> QaSurvey:
-    """Inspect this project's places and, without reading them, the two known folders of the
-    checkout the command runs in and of every other registered repository. A registry that
-    cannot name those repositories stops every user-wide ``qa-check`` change."""
+    """Inspect this project's places and, without reading them, the two known folders of every
+    other registered repository and of the checkouts around this project's repositories and
+    ``checkout``. A registry or a checkout that cannot be made out stops the change."""
     others = _other_projects_repos(current_project_key)
-    survey = survey_qa_check_places(project_repos, [*(others or []), *_checkout_root(checkout)])
-    if others is not None:
-        return survey
-    unnamed = QaFinding(QaFindingKind.REGISTRY, (registry_file(),))
-    return replace(survey, blockers=(*survey.blockers, unnamed))
+    unsure = [] if others is not None else [QaFinding(QaFindingKind.REGISTRY, (registry_file(),))]
+    roots: list[Path] = []
+    for start in (*project_repos, *([] if checkout is None else [checkout])):
+        try:
+            roots += _checkout_roots(start)
+        except OSError as exc:
+            unsure.append(QaFinding(QaFindingKind.UNREADABLE, (Path(exc.filename or start),)))
+    survey = survey_qa_check_places(project_repos, [*(others or []), *roots])
+    return replace(survey, blockers=(*survey.blockers, *dict.fromkeys(unsure)))
 
 
 def _qa_check_lines(
