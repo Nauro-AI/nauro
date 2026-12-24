@@ -27,7 +27,8 @@ FORCE_OVERWRITE_OPTION = typer.Option(
     help=(
         "Overwrite differing bundled Nauro skills and agent definitions "
         "without saving .bak files. By default, refresh preserves the "
-        "previous content in a sibling backup."
+        "previous content in a sibling backup. Never applies to qa-check: a copy "
+        "that Nauro did not install, or that changed since, is always left as it is."
     ),
 )
 
@@ -37,7 +38,9 @@ WITH_SKILLS_OPTION = typer.Option(
     help=(
         "Install Nauro's bundled opt-in skills "
         "(nauro-ship-task, nauro-context, nauro-loop, nauro-interview) alongside the "
-        "always-installed nauro-adopt skill. Independent of --with-subagents."
+        "always-installed nauro-adopt skill, plus the standalone qa-check skill for "
+        "Claude Code and Codex where no copy of it exists yet. Independent of "
+        "--with-subagents."
     ),
 )
 

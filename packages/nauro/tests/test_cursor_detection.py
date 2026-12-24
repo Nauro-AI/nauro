@@ -352,7 +352,7 @@ class TestStatus:
         payload = json.loads(runner.invoke(app, ["status", "--json", "--no-probe"]).stdout)
 
         assert human.exit_code == 0, human.output
-        assert "  Skills        active (Claude 5/5; Codex 5/5)" in human.stdout
+        assert "  Skills        active (Claude 6/6; Codex 6/6)" in human.stdout
         assert "  Workflow      active (Claude 5/5; Codex 5/5)" in human.stdout
         assert payload["skills"]["core"]["cursor"] == {"present": 0, "current": 0, "expected": 0}
         assert payload["workflow_agents"]["cursor"] == {

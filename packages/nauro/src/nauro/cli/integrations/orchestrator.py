@@ -5,6 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from nauro.cli.integrations._qa_check import (
+    QaClient,
+    QaFinding,
+    QaFindingKind,
+    QaSurvey,
+    install_qa_check,
+    remove_qa_check,
+)
 from nauro.cli.integrations.agents import materialize_agents, materialize_agents_cursor_for_repo
 from nauro.cli.integrations.claude_hooks import materialize_hooks_claude_code
 from nauro.cli.integrations.claude_user_config import _prune_redundant_user_scope_mcp
@@ -21,6 +29,7 @@ from nauro.cli.integrations.skills import (
     materialize_skills_claude_code,
     materialize_skills_codex,
     materialize_skills_cursor_for_repo,
+    survey_qa_check_places,
 )
 from nauro.cli.integrations.user_scope import (
     _registered_project_keys,
@@ -254,6 +263,60 @@ def codex_surfaces(*, remove: bool, with_hooks: bool) -> list[ArtifactOutcome]:
     return outcomes
 
 
+_QA_CHECK_BY_HAND = (
+    " To use the skill anyway, copy it by hand as docs/qa-check.md in the Nauro repository "
+    "describes."
+)
+_QA_CHECK_BLOCKERS = {
+    QaFindingKind.LINK: "a known skills path is a link or junction",
+    QaFindingKind.UNREADABLE: "a known skills folder could not be inspected",
+    QaFindingKind.SHARED: "known skills folders overlap",
+}
+
+
+def _qa_check_advice(finding: QaFinding, client: QaClient, *, remove: bool) -> str:
+    """Word one ``qa-check`` finding: what was left alone, why, and what the user can do."""
+    paths = ", ".join(str(path) for path in finding.paths)
+    rerun = "move it out of every skills folder and re-run to get Nauro's copy"
+    if finding.kind is QaFindingKind.NOT_NAUROS:
+        kept = (
+            f"  qa-check: left {paths} as it is. It does not match a Nauro install record, "
+            "so Nauro does not update or remove it"
+        )
+        return (
+            f"{kept}." if remove else f"{kept}, even with --force-overwrite. Keep it, or {rerun}."
+        )
+    if finding.kind is QaFindingKind.EXISTING_COPY:
+        return (
+            f"  qa-check: nothing changed for {client.value}. A copy already exists in {paths}, "
+            f"and Nauro does not add or update one beside it. Keep it, or {rerun}."
+        )
+    by_hand = "" if remove else _QA_CHECK_BY_HAND
+    return (
+        f"  qa-check: nothing changed for {client.value}: {_QA_CHECK_BLOCKERS[finding.kind]} "
+        f"({paths}). Nauro changes qa-check only when every known location is a separate plain "
+        f"folder.{by_hand}"
+    )
+
+
+def _qa_check_lines(
+    survey: QaSurvey | None, client: QaClient, *, remove: bool, clear_user_scope: bool
+) -> list[ArtifactOutcome]:
+    """Install or remove ``qa-check`` for one client, turning each finding into advice."""
+    if survey is None:
+        return []
+    if remove and not clear_user_scope:
+        folder = survey.folders[client]
+        return [RawLine(f"  preserved {folder} (other projects or uncertain registry evidence)")]
+    results = remove_qa_check(survey, client) if remove else install_qa_check(survey, client)
+    return [
+        RawLine(_qa_check_advice(result, client, remove=remove))
+        if isinstance(result, QaFinding)
+        else result
+        for result in results
+    ]
+
+
 def _all_claude_code_lines(
     project_repos: list[Path],
     *,
@@ -263,6 +326,7 @@ def _all_claude_code_lines(
     force_overwrite: bool,
     with_skills: bool,
     with_hooks: bool,
+    qa_check: QaSurvey | None,
 ) -> list[ArtifactOutcome]:
     """Claude Code surface lines for ``setup_all_surfaces``.
     MCP per-repo, user-scope prune on add, global skills, optional subagents, then the per-repo
@@ -285,6 +349,9 @@ def _all_claude_code_lines(
             with_skills=with_skills,
             force_overwrite=force_overwrite,
         )
+    )
+    outcomes.extend(
+        _qa_check_lines(qa_check, QaClient.CLAUDE, remove=remove, clear_user_scope=clear_user_scope)
     )
 
     if with_subagents:
@@ -353,6 +420,7 @@ def _all_codex_lines(
     force_overwrite: bool,
     with_skills: bool,
     with_hooks: bool,
+    qa_check: QaSurvey | None,
 ) -> list[ArtifactOutcome]:
     """Codex surface lines: MCP, skills, optional subagents, then hooks."""
     outcomes: list[ArtifactOutcome] = []
@@ -364,6 +432,9 @@ def _all_codex_lines(
             with_skills=with_skills,
             force_overwrite=force_overwrite,
         )
+    )
+    outcomes.extend(
+        _qa_check_lines(qa_check, QaClient.CODEX, remove=remove, clear_user_scope=clear_user_scope)
     )
 
     if with_subagents:
@@ -453,6 +524,8 @@ def setup_all_surfaces(
         if remove
         else clear_user_scope_override is not False
     )
+    # Both clients act on one inspection made before either of them writes.
+    qa_check = survey_qa_check_places(project_repos) if with_skills else None
 
     outcomes: list[ArtifactOutcome] = []
     outcomes.extend(
@@ -464,6 +537,7 @@ def setup_all_surfaces(
             force_overwrite=force_overwrite,
             with_skills=with_skills,
             with_hooks=with_hooks,
+            qa_check=qa_check,
         )
     )
     if wire_cursor:
@@ -489,6 +563,7 @@ def setup_all_surfaces(
             force_overwrite=force_overwrite,
             with_skills=with_skills,
             with_hooks=with_hooks,
+            qa_check=qa_check,
         )
     )
     outcomes.extend(

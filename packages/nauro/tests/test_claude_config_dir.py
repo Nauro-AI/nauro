@@ -47,7 +47,8 @@ def test_setup_status_and_remove_use_claude_profile(claude_profile, tmp_path, mo
     assert result.exit_code == 0, result.output
 
     skill_files = [
-        profile / "skills" / name / "SKILL.md" for name in SKILL_NAMES + OPT_IN_SKILL_NAMES
+        profile / "skills" / name / "SKILL.md"
+        for name in (*SKILL_NAMES, *OPT_IN_SKILL_NAMES, "qa-check")
     ]
     agent_files = [profile / "agents" / f"{name}.md" for name in AGENT_NAMES]
     assert all(path.is_file() for path in skill_files + agent_files)
@@ -55,7 +56,7 @@ def test_setup_status_and_remove_use_claude_profile(claude_profile, tmp_path, mo
     assert not (home / ".claude" / "agents").exists()
     status = _status()
     assert status["skills"]["core"]["claude"]["current"] == len(SKILL_NAMES)
-    assert status["skills"]["opt_in"]["claude"]["current"] == len(OPT_IN_SKILL_NAMES)
+    assert status["skills"]["opt_in"]["claude"]["current"] == len(OPT_IN_SKILL_NAMES) + 1
     assert status["workflow_agents"]["claude"]["current"] == len(AGENT_NAMES)
 
     with monkeypatch.context() as default_profile:

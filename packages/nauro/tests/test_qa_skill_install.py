@@ -1,14 +1,38 @@
-"""The packaged ``qa-check`` skill is the standalone one, in the source tree and in builds."""
+"""``qa-check`` ships as the standalone skill and installs only where that is safe.
+
+The install tests drive ``nauro adopt`` and ``nauro setup all`` against a throwaway home and
+compare every ``qa-check`` entry on disk, links included, before and after each command.
+"""
 
 from __future__ import annotations
 
+import errno
+import hashlib
+import json
+import os
+import shutil
 import subprocess
 import sys
 import tarfile
 import zipfile
 from pathlib import Path
 
+import pytest
+from typer.testing import CliRunner
+
+from nauro.cli._setup_options import FORCE_OVERWRITE_OPTION, WITH_SKILLS_OPTION
+from nauro.cli.integrations import _qa_check
+from nauro.cli.integrations.skills import OPT_IN_SKILL_NAMES
+from nauro.cli.main import app
 from nauro.skills import load_qa_check_files
+from tests._ansi import strip_ansi
+from tests.conftest import git_init
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="env-based home redirection and symlink fixtures"
+)
+
+runner = CliRunner()
 
 ROOT = Path(__file__).resolve().parents[3]
 STANDALONE = ROOT / "skills" / "qa-check"
@@ -64,3 +88,650 @@ def test_wheel_and_sdist_carry_exactly_the_two_files(tmp_path):
         archive.extractall(tmp_path / "unpacked", filter="data")
     unpacked = next((tmp_path / "unpacked").iterdir())
     assert packaged_skill(build(unpacked, "wheel", tmp_path / "rebuilt")) == BUNDLE
+
+
+# ── install, rerun, status, removal ─────────────────────────────────────────
+
+RECORD = ".nauro-install.json"
+POLICY = "agents/openai.yaml"
+INSTALL = ["setup", "all", "--with-skills"]
+REMOVE = ["setup", "all", "--remove"]
+LEFT_ALONE = "run 'nauro setup all --with-skills'; it will leave qa-check as it is and say why"
+
+
+def run(*args: str):
+    return runner.invoke(app, list(args))
+
+
+def qa_lines(result) -> list[str]:
+    return [line for line in result.output.splitlines() if "qa-check" in line]
+
+
+def qa_tree(root: Path) -> dict[str, object]:
+    """Every entry at or below a folder named like ``qa-check``, with links kept as links."""
+    found: dict[str, object] = {}
+    for current, folders, files in os.walk(root):
+        for name in (*folders, *files):
+            path = Path(current, name)
+            rel = path.relative_to(root)
+            if not any(part.casefold() == "qa-check" for part in rel.parts):
+                continue
+            if path.is_symlink():
+                found[rel.as_posix()] = ("link", os.readlink(path))
+            else:
+                found[rel.as_posix()] = "folder" if path.is_dir() else path.read_bytes()
+    return found
+
+
+def installed(folder: Path) -> bool:
+    files = tree(folder)
+    return files.pop(RECORD, None) is not None and files == BUNDLE
+
+
+def policy_comes_first(folder: Path) -> bool:
+    return (folder / POLICY).exists() or not (folder / "SKILL.md").exists()
+
+
+def no_backups(root: Path) -> bool:
+    return not [path for path in root.rglob("*") if "backup" in path.name.casefold()]
+
+
+def write_recorded(folder: Path, files: dict[str, bytes], recorded: dict[str, bytes]) -> None:
+    """Lay down ``files`` with the record a Nauro install of ``recorded`` leaves."""
+    folder.mkdir(parents=True)
+    for rel, data in files.items():
+        (folder / rel).parent.mkdir(exist_ok=True)
+        (folder / rel).write_bytes(data)
+    digests = {rel: hashlib.sha256(data).hexdigest() for rel, data in recorded.items()}
+    record = {"folder": os.stat(folder).st_ino, "files": digests}
+    (folder / RECORD).write_text(json.dumps(record), encoding="utf-8")
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch) -> Path:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("USERPROFILE", str(home))
+    return home
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch, home) -> Path:
+    """A git repository adopted without any opt-in flag."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git_init(repo)
+    monkeypatch.chdir(repo)
+    assert run("adopt", "--name", "demo").exit_code == 0
+    return repo
+
+
+@pytest.fixture
+def dests(home) -> tuple[Path, Path]:
+    """Where Nauro installs for Claude Code and for Codex."""
+    return home / ".claude" / "skills" / "qa-check", home / ".agents" / "skills" / "qa-check"
+
+
+@pytest.mark.parametrize(
+    ("install", "remove"),
+    [(["adopt", "--with-skills"], ["adopt", "--remove", "--yes"]), (INSTALL, REMOVE)],
+    ids=["adopt", "setup-all"],
+)
+def test_opt_in_installs_reruns_counts_and_removes(install, remove, tmp_path, home, repo, dests):
+    (home / ".cursor").mkdir()
+    assert qa_tree(tmp_path) == {}
+
+    first = run(*install)
+
+    assert first.exit_code == 0, first.output
+    for folder in dests:
+        assert installed(folder)
+        assert b"\ndisable-model-invocation: true\n" in (folder / "SKILL.md").read_bytes()
+        assert b"\n  allow_implicit_invocation: false\n" in (folder / POLICY).read_bytes()
+        wrote = [line for line in qa_lines(first) if str(folder) in line]
+        assert wrote == [f"  wrote {folder / POLICY}", f"  wrote {folder / 'SKILL.md'}"]
+    assert all(".cursor" not in entry for entry in qa_tree(tmp_path))
+    assert set(qa_tree(tmp_path)) == {
+        f"home/{base}/skills/qa-check{entry}"
+        for base in (".claude", ".agents")
+        for entry in ("", "/SKILL.md", "/agents", f"/{POLICY}", f"/{RECORD}")
+    }
+
+    before = qa_tree(tmp_path)
+    again = run(*install)
+    assert [line.split()[0] for line in qa_lines(again)] == ["unchanged"] * 4
+    assert qa_tree(tmp_path) == before
+
+    assert "  Skills        active (Claude 6/6; Cursor 5/5; Codex 6/6)" in run("status").output
+    opt_in = json.loads(run("status", "--json", "--no-probe").stdout)["skills"]["opt_in"]
+    full = len(OPT_IN_SKILL_NAMES)
+    assert opt_in["cursor"] == {"present": full, "current": full, "expected": full}
+    assert opt_in["claude"] == opt_in["codex"] == dict.fromkeys(opt_in["cursor"], full + 1)
+
+    removed = run(*remove)
+    assert removed.exit_code == 0, removed.output
+    assert [line.split()[0] for line in qa_lines(removed)] == ["removed"] * 4
+    assert qa_tree(tmp_path) == {}
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["setup", "all"],
+        ["setup", "all", "--with-subagents"],
+        ["adopt", "--with-subagents"],
+        ["setup", "claude-code"],
+        ["setup", "codex"],
+        ["setup", "claude-code", "--remove"],
+        ["setup", "codex", "--remove"],
+    ],
+    ids=" ".join,
+)
+def test_commands_without_the_opt_in_leave_qa_check_alone(args, tmp_path, repo):
+    assert run(*args).exit_code == 0
+    assert qa_tree(tmp_path) == {}
+
+    assert run(*INSTALL).exit_code == 0
+    before = qa_tree(tmp_path)
+    result = run(*args)
+
+    assert result.exit_code == 0, result.output
+    assert qa_lines(result) == []
+    assert qa_tree(tmp_path) == before
+
+
+def test_removal_waits_for_the_last_project(tmp_path, monkeypatch, repo, dests):
+    other = tmp_path / "other"
+    other.mkdir()
+    git_init(other)
+    assert run(*INSTALL).exit_code == 0
+    monkeypatch.chdir(other)
+    assert run("adopt", "--name", "second", "--with-skills").exit_code == 0
+    before = qa_tree(tmp_path)
+
+    kept = run("adopt", "--remove", "--yes")
+
+    assert kept.exit_code == 0, kept.output
+    assert qa_lines(kept) == [
+        f"  preserved {folder} (other projects or uncertain registry evidence)" for folder in dests
+    ]
+    assert qa_tree(tmp_path) == before
+
+    monkeypatch.chdir(repo)
+    assert run("adopt", "--remove", "--yes").exit_code == 0
+    assert qa_tree(tmp_path) == {}
+
+
+# ── copies Nauro must not change ────────────────────────────────────────────
+
+
+def _without_record(folder: Path) -> None:
+    (folder / RECORD).unlink()
+
+
+def _edited(folder: Path) -> None:
+    (folder / "SKILL.md").write_bytes(BUNDLE["SKILL.md"] + b"\nMy own step.\n")
+
+
+def _with_extra_file(folder: Path) -> None:
+    (folder / "notes.md").write_text("mine\n", encoding="utf-8")
+
+
+def _damaged_record(folder: Path) -> None:
+    (folder / RECORD).write_text("{", encoding="utf-8")
+
+
+def _foreign_record(folder: Path) -> None:
+    (folder / RECORD).write_text('{"owner": "another tool"}', encoding="utf-8")
+
+
+def _policy_deleted(folder: Path) -> None:
+    (folder / POLICY).unlink()
+
+
+def _policy_changed(folder: Path) -> None:
+    (folder / POLICY).write_text("policy:\n  allow_implicit_invocation: true\n", encoding="utf-8")
+
+
+def _copied_folder(folder: Path) -> None:
+    copy = folder.with_name("copied")
+    shutil.copytree(folder, copy)
+    shutil.rmtree(folder)
+    copy.rename(folder)
+
+
+def _skill_file_only(folder: Path) -> None:
+    shutil.rmtree(folder)
+    folder.mkdir()
+    (folder / "SKILL.md").write_bytes(BUNDLE["SKILL.md"])
+
+
+# These leave both files as packaged, so status still counts one complete skill.
+COMPLETE_SKILLS = (
+    _without_record,
+    _with_extra_file,
+    _damaged_record,
+    _foreign_record,
+    _copied_folder,
+)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _without_record,
+        _edited,
+        _with_extra_file,
+        _damaged_record,
+        _foreign_record,
+        _policy_deleted,
+        _policy_changed,
+        _copied_folder,
+        _skill_file_only,
+    ],
+    ids=lambda change: change.__name__.strip("_"),
+)
+def test_a_copy_nauro_cannot_vouch_for_is_never_changed(change, tmp_path, repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    for folder in dests:
+        change(folder)
+    before = qa_tree(tmp_path)
+
+    forced = run(*INSTALL, "--force-overwrite")
+
+    assert forced.exit_code == 0, forced.output
+    assert qa_tree(tmp_path) == before
+    assert len(qa_lines(forced)) == 2
+    for folder, line in zip(dests, qa_lines(forced), strict=True):
+        assert line.startswith(f"  qa-check: left {folder} as it is. ")
+        assert line.endswith(
+            "even with --force-overwrite. Keep it, or move it out of every skills folder "
+            "and re-run to get Nauro's copy."
+        )
+
+    status = run("status", "--no-probe").output
+    if change in COMPLETE_SKILLS:
+        assert "  Skills        active (Claude 6/6; Codex 6/6)" in status
+    else:
+        assert f"  Skills        partial (Claude 5/6; Codex 5/6) - {LEFT_ALONE}" in status
+
+    removed = run(*REMOVE)
+
+    assert removed.exit_code == 0, removed.output
+    assert qa_tree(tmp_path) == before
+    assert [line.split(". ")[0] for line in qa_lines(removed)] == [
+        f"  qa-check: left {folder} as it is" for folder in dests
+    ]
+
+
+def test_a_copy_of_nauros_folder_in_another_place_is_not_nauros(tmp_path, repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    shutil.rmtree(dests[1])
+    shutil.copytree(dests[0], dests[1])
+    kept = tree(dests[1])
+
+    forced = run(*INSTALL, "--force-overwrite")
+
+    assert [line.split()[0] for line in qa_lines(forced)] == ["unchanged", "unchanged", "qa-check:"]
+    assert f"  qa-check: left {dests[1]} as it is. " in forced.output
+    assert run(*REMOVE).exit_code == 0
+    assert not dests[0].exists()
+    assert tree(dests[1]) == kept
+
+
+OLDER = {rel: b"older\n" + data for rel, data in BUNDLE.items()}
+
+
+@pytest.mark.parametrize(
+    ("held", "recorded"),
+    [(OLDER, OLDER), ({POLICY: BUNDLE[POLICY]}, BUNDLE), ({}, BUNDLE)],
+    ids=["prior-version", "stopped-before-the-skill", "stopped-after-the-record"],
+)
+def test_an_unmodified_nauro_install_is_refreshed_and_removed(
+    held, recorded, tmp_path, repo, dests
+):
+    for folder in dests:
+        write_recorded(folder, held, recorded)
+    if held is OLDER:
+        status = run("status", "--no-probe").output
+        assert "  Skills        BROKEN - " in status
+        assert "differ from this release; run 'nauro setup all --with-skills'" in status
+
+    result = run(*INSTALL)
+
+    assert result.exit_code == 0, result.output
+    assert [line.split()[0] for line in qa_lines(result)] == ["wrote"] * 4
+    assert all(installed(folder) for folder in dests)
+
+    shutil.rmtree(dests[0])
+    write_recorded(dests[0], held, recorded)
+    assert run(*REMOVE).exit_code == 0
+    assert qa_tree(tmp_path) == {}
+
+
+@pytest.mark.parametrize(
+    ("where", "blocked", "env"),
+    [
+        ("repo/.claude/skills/qa-check", 0, {}),
+        ("repo/.agents/skills/qa-check", 1, {}),
+        ("home/.codex/skills/qa-check", 1, {}),
+        ("home/codex-profile/skills/qa-check", 1, {"CODEX_HOME": "home/codex-profile"}),
+        ("home/.claude/skills/qa-check", 0, {"CLAUDE_CONFIG_DIR": "home/claude-profile"}),
+    ],
+    ids=[
+        "project-claude",
+        "project-codex",
+        "former-codex",
+        "former-codex-profile",
+        "default-claude",
+    ],
+)
+def test_an_existing_copy_blocks_a_second_one_for_that_client(
+    where, blocked, env, tmp_path, monkeypatch, home, repo
+):
+    for name, value in env.items():
+        monkeypatch.setenv(name, str(tmp_path / value))
+    claude = tmp_path / env.get("CLAUDE_CONFIG_DIR", "home/.claude") / "skills" / "qa-check"
+    folders = (claude, home / ".agents" / "skills" / "qa-check")
+    copy = tmp_path / where
+    shutil.copytree(STANDALONE, copy)
+    _edited(copy)
+    before = qa_tree(tmp_path)
+
+    result = run(*INSTALL, "--force-overwrite")
+
+    assert result.exit_code == 0, result.output
+    client = ("Claude Code", "Codex")[blocked]
+    assert (
+        f"  qa-check: nothing changed for {client}. A copy already exists in {copy}, and Nauro "
+        "does not add or update one beside it. Keep it, or move it out of every skills folder "
+        "and re-run to get Nauro's copy."
+    ) in result.output
+    assert not folders[blocked].exists()
+    assert installed(folders[1 - blocked])
+    mine = folders[1 - blocked].relative_to(tmp_path).as_posix()
+    assert {k: v for k, v in qa_tree(tmp_path).items() if not k.startswith(mine)} == before
+    assert no_backups(tmp_path)
+    payload = json.loads(run("status", "--json", "--no-probe").stdout)["skills"]
+    assert payload["legacy_codex_copies"] == 0
+    assert set(payload) == {"core", "opt_in", "legacy_codex_copies", "unreadable"}
+
+    assert run(*REMOVE).exit_code == 0
+    assert qa_tree(tmp_path) == before
+
+
+def test_a_copy_added_beside_nauros_stops_updates_and_shows_in_status(tmp_path, repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    copy = repo / ".claude" / "skills" / "qa-check"
+    shutil.copytree(STANDALONE, copy)
+    before = qa_tree(tmp_path)
+
+    result = run(*INSTALL)
+
+    assert f"nothing changed for Claude Code. A copy already exists in {copy}," in result.output
+    assert qa_tree(tmp_path) == before
+    status = run("status", "--no-probe").output
+    assert f"  Skills        partial (Claude 5/6; Codex 6/6) - {LEFT_ALONE}" in status
+
+
+def test_a_manual_copy_does_not_change_a_core_only_status(repo, dests):
+    before = run("status", "--no-probe").output
+    shutil.copytree(STANDALONE, dests[0])
+
+    status = run("status", "--no-probe").output
+
+    assert status == before
+    assert "opt-in skills not installed - 'nauro setup all --with-skills' adds them" in status
+    assert "  Workflow      not installed (opt-in)" in status
+
+
+# ── layouts Nauro declines to judge ─────────────────────────────────────────
+
+
+BY_HAND = (
+    " To use the skill anyway, copy it by hand as docs/qa-check.md in the Nauro repository "
+    "describes."
+)
+
+
+def folds_case(folder: Path) -> bool:
+    (folder / "case-probe").touch()
+    return (folder / "CASE-PROBE").exists()
+
+
+def _dangling_file_link_to_another_spelling(tmp_path, home, repo, monkeypatch):
+    link = home / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(home / ".claude" / "skills" / "QA-check" / "SKILL.md")
+    return "a known skills path is a link or junction", [link]
+
+
+def _project_file_link_into_a_backup_folder(tmp_path, home, repo, monkeypatch):
+    shutil.copytree(STANDALONE, home / ".codex" / "skills" / "qa-check")
+    link = repo / ".agents" / "skills" / "qa-check" / "SKILL.md"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(home / ".codex" / "Nauro-skill-backups" / "qa-check" / "SKILL.md")
+    return "a known skills path is a link or junction", [link]
+
+
+def _linked_install_folder(tmp_path, home, repo, monkeypatch):
+    shutil.copytree(STANDALONE, tmp_path / "elsewhere")
+    link = home / ".claude" / "skills" / "qa-check"
+    link.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    return "a known skills path is a link or junction", [link]
+
+
+def _linked_policy_folder(tmp_path, home, repo, monkeypatch):
+    shutil.copytree(STANDALONE, tmp_path / "elsewhere")
+    folder = home / ".agents" / "skills" / "qa-check"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_bytes(BUNDLE["SKILL.md"])
+    (folder / "agents").symlink_to(tmp_path / "elsewhere" / "agents", target_is_directory=True)
+    return "a known skills path is a link or junction", [folder / "agents"]
+
+
+def _linked_project_config_root(tmp_path, home, repo, monkeypatch):
+    (tmp_path / "elsewhere").mkdir()
+    (repo / ".agents").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    return "a known skills path is a link or junction", [repo / ".agents"]
+
+
+def _codex_home_spelled_into_the_claude_profile(tmp_path, home, repo, monkeypatch):
+    (home / ".codex").mkdir(exist_ok=True)
+    monkeypatch.setenv("CODEX_HOME", f"{home}/.codex/../.claude")
+    shared = home / ".claude" / "skills" / "qa-check"
+    return "known skills folders overlap", [shared, f"{home}/.codex/../.claude/skills/qa-check"]
+
+
+def _claude_profile_spelled_into_the_project(tmp_path, home, repo, monkeypatch):
+    (repo / "sub").mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", f"{repo}/sub/../.agents")
+    shared = repo / ".agents" / "skills" / "qa-check"
+    return "known skills folders overlap", [shared, f"{repo}/sub/../.agents/skills/qa-check"]
+
+
+def _codex_home_in_another_case_of_the_claude_profile(tmp_path, home, repo, monkeypatch):
+    if not folds_case(tmp_path):
+        pytest.skip("needs a volume that ignores case")
+    monkeypatch.setenv("CODEX_HOME", str(home / ".Claude"))
+    return "known skills folders overlap", [home / ".Claude" / "skills" / "qa-check"]
+
+
+def _folder_that_cannot_be_read(tmp_path, home, repo, monkeypatch):
+    if os.geteuid() == 0:
+        pytest.skip("root reads every folder")
+    folder = home / ".agents" / "skills" / "qa-check"
+    shutil.copytree(STANDALONE, folder)
+    folder.chmod(0)
+    return "a known skills folder could not be inspected", [folder]
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        _dangling_file_link_to_another_spelling,
+        _project_file_link_into_a_backup_folder,
+        _linked_install_folder,
+        _linked_policy_folder,
+        _linked_project_config_root,
+        _codex_home_spelled_into_the_claude_profile,
+        _claude_profile_spelled_into_the_project,
+        _codex_home_in_another_case_of_the_claude_profile,
+        _folder_that_cannot_be_read,
+    ],
+    ids=lambda layout: layout.__name__.strip("_"),
+)
+def test_a_doubtful_layout_stops_every_qa_check_change(layout, tmp_path, monkeypatch, home, repo):
+    assert run(*INSTALL).exit_code == 0
+    assert run(*REMOVE).exit_code == 0
+    reason, named = layout(tmp_path, home, repo, monkeypatch)
+    try:
+        before = qa_tree(tmp_path)
+        readable = [os.path.exists(path) for path in named]
+
+        for args in ([*INSTALL, "--force-overwrite"], REMOVE):
+            result = run(*args)
+
+            assert qa_tree(tmp_path) == before
+            assert [os.path.exists(path) for path in named] == readable
+            assert no_backups(home / ".codex")
+            lines = qa_lines(result)
+            assert [line.split(": ")[1] for line in lines] == [
+                "nothing changed for Claude Code",
+                "nothing changed for Codex",
+            ]
+            for line in lines:
+                assert f": {reason} (" in line
+                assert all(str(path) in line for path in named)
+                assert (
+                    "). Nauro changes qa-check only when every known location is a separate "
+                    "plain folder."
+                ) in line
+                assert line.endswith(BY_HAND) is (args is not REMOVE)
+
+        status = run("status", "--no-probe").output
+        assert "6/6" not in status
+    finally:
+        if layout is _folder_that_cannot_be_read:
+            named[0].chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("CLAUDE_CONFIG_DIR", "{home}/.claude"),
+        ("CODEX_HOME", "{home}/.codex"),
+        ("CLAUDE_CONFIG_DIR", "{home}/.agents/../.claude"),
+        ("CODEX_HOME", "{home}/.claude/../.codex"),
+        ("CLAUDE_CONFIG_DIR", "{alias}/.claude"),
+        ("CODEX_HOME", "{alias}/.codex"),
+    ],
+)
+def test_an_override_naming_a_default_folder_behaves_like_the_default(
+    name, value, tmp_path, monkeypatch, home, repo, dests
+):
+    alias = tmp_path / "alias"
+    alias.symlink_to(home, target_is_directory=True)
+    monkeypatch.setenv(name, value.format(home=home, alias=alias))
+
+    first = run(*INSTALL)
+
+    assert first.exit_code == 0, first.output
+    assert [line.split()[0] for line in qa_lines(first)] == ["wrote"] * 4
+    assert all(installed(folder) for folder in dests)
+    assert [line.split()[0] for line in qa_lines(run(*INSTALL))] == ["unchanged"] * 4
+
+    monkeypatch.delenv(name)
+    assert [line.split()[0] for line in qa_lines(run(*REMOVE))] == ["removed"] * 4
+    assert qa_tree(tmp_path) == {}
+
+
+def test_an_install_is_recognised_under_another_spelling_of_its_folder(
+    tmp_path, monkeypatch, home, repo, dests
+):
+    if not folds_case(tmp_path):
+        pytest.skip("needs a volume that ignores case")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".CLAUDE"))
+    assert run(*INSTALL).exit_code == 0
+    assert all(installed(folder) for folder in dests)
+
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+
+    assert [line.split()[0] for line in qa_lines(run(*INSTALL))] == ["unchanged"] * 4
+    assert [line.split()[0] for line in qa_lines(run(*REMOVE))] == ["removed"] * 4
+    assert qa_tree(tmp_path) == {}
+
+
+# ── interrupted writes ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("failing", range(1, 7))
+def test_an_interrupted_install_never_shows_the_skill_without_its_policy(
+    failing, monkeypatch, repo, dests
+):
+    real = _qa_check.atomic_write_bytes
+    written: list[Path] = []
+
+    def write(path: Path, data: bytes) -> None:
+        written.append(path)
+        if len(written) == failing:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(path, data)
+
+    monkeypatch.setattr(_qa_check, "atomic_write_bytes", write)
+    result = run(*INSTALL)
+
+    stopped, finished = dests if failing <= 3 else dests[::-1]
+    assert result.exit_code == 1
+    assert f"could not write {stopped} - No space left on device" in result.output
+    assert not installed(stopped)
+    assert installed(finished)
+    order = [path.name for path in written if finished in path.parents]
+    assert order == [RECORD, "openai.yaml", "SKILL.md"]
+    assert all(policy_comes_first(folder) for folder in dests)
+
+    monkeypatch.setattr(_qa_check, "atomic_write_bytes", real)
+    assert run(*INSTALL).exit_code == 0
+    assert all(installed(folder) for folder in dests)
+
+
+@pytest.mark.parametrize("stuck", ["SKILL.md", "openai.yaml", RECORD])
+def test_an_interrupted_removal_keeps_the_policy_until_the_skill_is_gone(
+    stuck, tmp_path, monkeypatch, repo, dests
+):
+    assert run(*INSTALL).exit_code == 0
+    real = Path.unlink
+
+    def unlink(self: Path, *args, **kwargs) -> None:
+        if self.name == stuck and dests[0] in self.parents:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    result = run(*REMOVE)
+
+    assert result.exit_code == 1
+    assert f"could not write {dests[0]} - Permission denied" in result.output
+    assert (dests[0] / RECORD).exists()
+    assert policy_comes_first(dests[0])
+    assert not dests[1].exists()
+
+    monkeypatch.setattr(Path, "unlink", real)
+    assert run(*REMOVE).exit_code == 0
+    assert qa_tree(tmp_path) == {}
+
+
+# ── help ────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("command", [["adopt"], ["setup", "all"]], ids=" ".join)
+def test_help_says_what_the_opt_in_adds_and_what_force_never_does(command):
+    def unwrapped(text: str) -> str:
+        return "".join(strip_ansi(text).replace("\u2502", "").split())
+
+    shown = unwrapped(runner.invoke(app, [*command, "--help"]).output)
+
+    assert unwrapped(WITH_SKILLS_OPTION.help) in shown
+    assert unwrapped(FORCE_OVERWRITE_OPTION.help) in shown
+    assert "plus the standalone qa-check skill for Claude Code and Codex" in WITH_SKILLS_OPTION.help
+    assert "Never applies to qa-check" in FORCE_OVERWRITE_OPTION.help

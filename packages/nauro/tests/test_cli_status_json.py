@@ -113,9 +113,10 @@ def test_status_json_happy_path_golden_payload(tmp_path, monkeypatch):
                 "codex": _absent_counts(len(SKILL_NAMES)),
             },
             "opt_in": {
-                "claude": _absent_counts(len(OPT_IN_SKILL_NAMES)),
+                # Claude Code and Codex also expect the standalone qa-check skill.
+                "claude": _absent_counts(len(OPT_IN_SKILL_NAMES) + 1),
                 "cursor": _absent_counts(0),
-                "codex": _absent_counts(len(OPT_IN_SKILL_NAMES)),
+                "codex": _absent_counts(len(OPT_IN_SKILL_NAMES) + 1),
             },
             "legacy_codex_copies": 0,
             "unreadable": [],

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from nauro.cli.integrations._bundled_files import bundled_file_refusal, retained_backup_name
+from nauro.cli.integrations._qa_check import QaClient, QaPlace, QaSurvey, survey_qa_check
 from nauro.cli.integrations.claude_config_dir import claude_config_dir, claude_config_dir_override
 from nauro.cli.integrations.codex_home import codex_home
 from nauro.setup.outcomes import SkillKind, SkillOutcome, WriteFailure
@@ -33,6 +35,25 @@ def codex_skill_dir() -> Path:
 
 def legacy_codex_skill_dir() -> Path:
     return codex_home() / "skills"
+
+
+def survey_qa_check_places(project_repos: Sequence[Path]) -> QaSurvey:
+    """Inspect every folder Claude Code or Codex may read ``qa-check`` from, changing none.
+    Nauro installs into the active Claude profile and ``~/.agents/skills``; the default
+    profiles, the former Codex skills folders and each project's folders are only read.
+    """
+    home = Path.home()
+    places = [
+        QaPlace(QaClient.CLAUDE, claude_skill_dir(), install=True),
+        QaPlace(QaClient.CLAUDE, home / ".claude" / "skills"),
+        QaPlace(QaClient.CODEX, codex_skill_dir(), install=True),
+        QaPlace(QaClient.CODEX, legacy_codex_skill_dir()),
+        QaPlace(QaClient.CODEX, home / ".codex" / "skills"),
+    ]
+    for repo in project_repos:
+        places.append(QaPlace(QaClient.CLAUDE, repo / ".claude" / "skills", project=True))
+        places.append(QaPlace(QaClient.CODEX, repo / ".agents" / "skills", project=True))
+    return survey_qa_check(places)
 
 
 # The legacy ~/.codex/skills copy is moved aside only once its replacement exists.
