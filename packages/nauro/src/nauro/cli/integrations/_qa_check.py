@@ -7,8 +7,9 @@ writes only into an empty folder, the policy file before SKILL.md, and last a re
 folder's file number and each file's digest. The folder is Nauro's only while it holds exactly
 those two files as recorded. A missing file may be the user's deletion, so an incomplete folder
 is left alone like any other copy, and a failed write removes only what that run created.
-In another registered project only the two known folders are checked, for a link, an overlap
-or anything inside under any letter case of the name, and nothing in them is read.
+In another registered project, and in the checkout a command runs in, only the two known
+folders are checked, for a link, an overlap or anything inside under any letter case of the
+name, and nothing in them is read.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ class QaClient(Enum):
 class QaPlace:
     """A skills folder one client may read ``qa-check`` from; Nauro writes where ``install``.
     ``repo`` marks a project's folder, and ``active`` is false for a profile not in use.
-    Under ``other_project`` the folder belongs to another registered project and is not read.
+    Under ``other_project`` the folder is not a registered one of this project and is not read.
     """
 
     client: QaClient

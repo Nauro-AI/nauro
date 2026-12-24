@@ -260,7 +260,7 @@ def all_(
         force_overwrite=force_overwrite,
         with_skills=with_skills,
         with_hooks=with_hooks,
-        qa_checkout=None if project else Path.cwd(),
+        qa_checkout=Path(),
     )
     target = f"for project '{project_name}' across all surfaces"
     _echo_report(outcomes, target, remove=remove)

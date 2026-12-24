@@ -692,7 +692,9 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
             failures,
         )
     left_alone = (
-        "; it will leave qa-check as it is and say why" if skills.qa_check_left_alone else ""
+        "; it will explain which qa-check copies it leaves unchanged"
+        if skills.qa_check_left_alone
+        else ""
     )
     if core.stale or opt_in.stale:
         remedy = "nauro setup all'"

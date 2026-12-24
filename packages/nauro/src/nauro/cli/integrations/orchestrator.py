@@ -319,23 +319,37 @@ def _other_projects_repos(current_project_key: str | None) -> list[Path] | None:
     except StoreBindingError:
         return None
     paths = [path for entry in entries if entry is not None for path in entry.repo_paths]
-    if keys is None or any("\0" in path or not Path(path).is_absolute() for path in paths):
+    if keys is None or not all(_usable_repo_path(path) for path in paths):
         return None
     return [Path(path) for path in paths]
+
+
+def _usable_repo_path(path: str) -> bool:
+    """Whether a registered path can be inspected and printed: absolute, encodable, no null."""
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return "\0" not in path and Path(path).is_absolute()
+
+
+def _checkout_root(checkout: Path | None) -> list[Path]:
+    """The adopted checkout holding ``checkout``, if any; a working directory may be gone."""
+    try:
+        config = find_repo_config(checkout) if checkout is not None else None
+    except (OSError, RuntimeError):
+        return []
+    return [] if config is None else [config.parents[1]]
 
 
 def _qa_check_survey(
     project_repos: list[Path], current_project_key: str | None, checkout: Path | None
 ) -> QaSurvey:
-    """Inspect this project's places, the checkout the command runs for, and the two known
-    folders of every other registered repository. A registry that cannot name those
-    repositories stops every user-wide ``qa-check`` change."""
-    mine = list(project_repos)
-    config = find_repo_config(checkout) if checkout is not None else None
-    if config is not None and config.parents[1] not in mine:
-        mine.append(config.parents[1])
+    """Inspect this project's places and, without reading them, the two known folders of the
+    checkout the command runs in and of every other registered repository. A registry that
+    cannot name those repositories stops every user-wide ``qa-check`` change."""
     others = _other_projects_repos(current_project_key)
-    survey = survey_qa_check_places(mine, others or [])
+    survey = survey_qa_check_places(project_repos, [*(others or []), *_checkout_root(checkout)])
     if others is not None:
         return survey
     unnamed = QaFinding(QaFindingKind.REGISTRY, (registry_file(),))

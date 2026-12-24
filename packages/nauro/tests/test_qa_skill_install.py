@@ -101,7 +101,9 @@ RECORD = ".nauro-install.json"
 POLICY = "agents/openai.yaml"
 INSTALL = ["setup", "all", "--with-skills"]
 REMOVE = ["setup", "all", "--remove"]
-LEFT_ALONE = "run 'nauro setup all --with-skills'; it will leave qa-check as it is and say why"
+LEFT_ALONE = (
+    "run 'nauro setup all --with-skills'; it will explain which qa-check copies it leaves unchanged"
+)
 STAYS = "stays until you move it out of the skills folder."
 
 
@@ -599,6 +601,26 @@ def test_status_does_not_promise_a_refresh_that_a_doubt_would_stop(repo, dests):
     assert tree(dests[0]).keys() == {RECORD, *OLDER}
 
 
+def test_status_says_some_copies_stay_when_only_one_client_is_refreshed(repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    shutil.rmtree(dests[0])
+    write_recorded(dests[0], OLDER, OLDER)
+    _edited(dests[1])
+    edited = tree(dests[1])
+
+    row = next(line for line in run("status", "--no-probe").output.splitlines() if "Skills" in line)
+    assert row.startswith("  Skills        BROKEN - Claude 5/6; Codex 5/6; ")
+    assert row.endswith(f"; {LEFT_ALONE}")
+
+    result = run(*INSTALL)
+
+    assert [line.split()[0] for line in qa_lines(result)] == ["wrote", "wrote", "qa-check:"]
+    assert installed(dests[0])
+    assert tree(dests[1]) == edited
+    status = run("status", "--no-probe").output
+    assert f"  Skills        partial (Claude 6/6; Codex 5/6) - {LEFT_ALONE}" in status
+
+
 def test_a_copy_added_beside_nauros_stops_updates_and_shows_in_status(tmp_path, repo, dests):
     assert run(*INSTALL).exit_code == 0
     copy = repo / ".claude" / "skills" / "qa-check"
@@ -700,9 +722,10 @@ def test_a_copy_in_another_registered_project_blocks_a_second_one_unread(
         {"name": "broken", "mode": "cloud"},
         {"name": "broken", "mode": "local", "repo_paths": ["/x\x00y"]},
         {"name": "broken", "mode": "local", "repo_paths": ["relative/repo"]},
+        {"name": "broken", "mode": "local", "repo_paths": ["/x\ud800y"]},
         "not an entry",
     ],
-    ids=["invalid-entry", "path-with-a-null", "relative-path", "not-an-entry"],
+    ids=["invalid-entry", "path-with-a-null", "relative-path", "unencodable-path", "not-an-entry"],
 )
 def test_a_registry_that_cannot_name_other_projects_repositories_stops_only_qa_check(
     entry, tmp_path, home, repo, dests
@@ -715,6 +738,7 @@ def test_a_registry_that_cannot_name_other_projects_repositories_stops_only_qa_c
 
     assert result.exit_code == 0, result.output
     assert qa_tree(tmp_path) == {}
+    assert "broken" not in result.output and "/x" not in result.output
     assert [line.split(". ")[0] for line in qa_lines(result)] == [
         f"  qa-check: nothing changed for {client}: the registry does not reliably name other "
         f"projects' repositories ({registry_file()})"
@@ -738,7 +762,9 @@ def _second_checkout(tmp_path: Path, repo: Path) -> Path:
 
 
 @pytest.mark.parametrize("unregistered", [_moved, _second_checkout], ids=lambda f: f.__name__)
-@pytest.mark.parametrize("command", ["adopt --repo from outside", "setup all inside"])
+@pytest.mark.parametrize(
+    "command", ["adopt --repo from outside", "setup all inside", "setup all --project inside"]
+)
 def test_the_checkout_the_command_runs_for_is_inspected_when_the_registry_lacks_it(
     unregistered, command, tmp_path, monkeypatch, repo, dests
 ):
@@ -753,7 +779,7 @@ def test_the_checkout_the_command_runs_for_is_inspected_when_the_registry_lacks_
         result = run("adopt", "--repo", str(checkout), "--with-skills")
     else:
         monkeypatch.chdir(checkout)
-        result = run(*INSTALL)
+        result = run(*INSTALL, *(["--project", "demo"] if "--project" in command else []))
 
     assert qa_tree(tmp_path) == before
     assert not link.exists()
@@ -764,6 +790,59 @@ def test_the_checkout_the_command_runs_for_is_inspected_when_the_registry_lacks_
     assert all(
         f"a known skills path is a link or junction ({link})" in line for line in qa_lines(result)
     )
+
+
+def _moved_checkout_of_another_project(tmp_path: Path, repo: Path) -> Path:
+    other = tmp_path / "other"
+    other.mkdir()
+    git_init(other)
+    os.chdir(other)
+    assert run("adopt", "--name", "other").exit_code == 0
+    os.chdir(tmp_path)
+    return other.rename(tmp_path / "other-moved")
+
+
+@pytest.mark.parametrize(
+    "unregistered",
+    [_second_checkout, _moved_checkout_of_another_project],
+    ids=lambda f: f.__name__,
+)
+def test_a_copy_where_a_project_is_named_from_is_seen_unread_and_the_place_left_alone(
+    unregistered, tmp_path, monkeypatch, repo, dests
+):
+    monkeypatch.chdir(tmp_path)
+    checkout = unregistered(tmp_path, repo)
+    copy = checkout / ".claude" / "skills" / "qa-check"
+    shutil.copytree(STANDALONE, copy)
+    (copy / "SKILL.md").chmod(0)
+    entries = sorted(checkout.rglob("*"))
+    monkeypatch.chdir(checkout)
+    try:
+        result = run(*INSTALL, "--project", "demo")
+    finally:
+        (copy / "SKILL.md").chmod(0o644)
+
+    assert result.exit_code == 0, result.output
+    assert "for project 'demo'" in result.output
+    assert f"nothing changed for Claude Code. A copy already exists in {copy}," in result.output
+    assert not dests[0].exists()
+    assert installed(dests[1])
+    assert sorted(checkout.rglob("*")) == entries
+    assert (repo / ".mcp.json").is_file()
+
+
+def test_a_project_named_from_a_folder_that_is_gone_still_installs(
+    tmp_path, monkeypatch, repo, dests
+):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+
+    result = run(*INSTALL, "--project", "demo")
+
+    assert result.exit_code == 0, result.output
+    assert all(installed(folder) for folder in dests)
 
 
 # ── layouts Nauro declines to judge ─────────────────────────────────────────
