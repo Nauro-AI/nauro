@@ -349,7 +349,7 @@ def _marks_checkout(marker: Path) -> bool:
 def _checkout_roots(start: Path) -> list[Path]:
     """The nearest Git work tree and the nearest adopted checkout at or above ``start``.
     Neither is sought in or above the home folder, whose skills folders are the user's own. A
-    working directory that is gone has neither; any other failure to look raises ``OSError``."""
+    working directory that is gone has neither; any other failure to look is raised."""
     try:
         here = start.resolve()
     except FileNotFoundError:
@@ -377,8 +377,9 @@ def _qa_check_survey(
     for start in (*project_repos, *([] if checkout is None else [checkout])):
         try:
             roots += _checkout_roots(start)
-        except OSError as exc:
-            unsure.append(QaFinding(QaFindingKind.UNREADABLE, (Path(exc.filename or start),)))
+        except (OSError, RuntimeError) as exc:
+            where = Path(getattr(exc, "filename", None) or start)
+            unsure.append(QaFinding(QaFindingKind.UNREADABLE, (where,)))
     survey = survey_qa_check_places(project_repos, [*(others or []), *roots])
     return replace(survey, blockers=(*survey.blockers, *dict.fromkeys(unsure)))
 

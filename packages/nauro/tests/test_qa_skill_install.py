@@ -856,6 +856,39 @@ def test_the_work_tree_above_an_adopted_subfolder_is_inspected(
     assert all(f"is a link or junction ({link})" in line for line in qa_lines(result))
 
 
+def test_a_registered_path_that_loops_stops_only_the_qa_check_install(
+    tmp_path, monkeypatch, repo, dests
+):
+    monkeypatch.chdir(tmp_path)
+    _moved(tmp_path, repo)
+    repo.symlink_to(repo)
+
+    result = run(*INSTALL, "--project", "demo")
+
+    assert not isinstance(result.exception, RuntimeError), result.exception
+    assert not dests[0].exists() and not dests[1].exists()
+    assert qa_lines(result) and all(str(repo) in line for line in qa_lines(result))
+    assert any("could not be inspected" in line for line in qa_lines(result))
+    assert all((dests[0].parent / name / "SKILL.md").is_file() for name in OPT_IN_SKILL_NAMES)
+
+
+def test_a_registered_path_that_loops_stops_only_the_qa_check_removal(
+    tmp_path, monkeypatch, repo, dests
+):
+    assert run("adopt", "--with-skills").exit_code == 0
+    monkeypatch.chdir(tmp_path)
+    _moved(tmp_path, repo)
+    repo.symlink_to(repo)
+
+    result = run(*REMOVE, "--project", "demo")
+
+    assert result.exit_code == 0, result.output
+    assert all(installed(folder) for folder in dests)
+    assert qa_lines(result) and all(str(repo) in line for line in qa_lines(result))
+    assert any("could not be inspected" in line for line in qa_lines(result))
+    assert not any((dests[0].parent / name).exists() for name in OPT_IN_SKILL_NAMES)
+
+
 def test_a_checkout_that_cannot_be_looked_at_stops_only_qa_check(
     tmp_path, monkeypatch, repo, dests
 ):
