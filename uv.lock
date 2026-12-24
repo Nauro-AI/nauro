@@ -849,7 +849,7 @@ wheels = [
 
 [[package]]
 name = "nauro"
-version = "1.23.5"
+version = "1.24.0"
 source = { editable = "packages/nauro" }
 dependencies = [
     { name = "filelock" },
@@ -897,7 +897,7 @@ provides-extras = ["dev", "embeddings"]
 
 [[package]]
 name = "nauro-core"
-version = "1.17.2"
+version = "1.18.0"
 source = { editable = "packages/nauro-core" }
 dependencies = [
     { name = "bm25s" },
