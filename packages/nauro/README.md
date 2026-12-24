@@ -99,7 +99,7 @@ Only after global configuration succeeds and ownership is confirmed:
 Restart Cursor and verify its MCP connection after setup succeeds.
 
 
-Re-running onboarding refreshes Nauro-owned workflow files and saves differing copies as backups. It leaves third-party skills and agents untouched. Pass `--force-overwrite` only when you do not want backups.
+Re-running onboarding refreshes Nauro-owned workflow files and saves differing copies as backups. It leaves third-party skills and agents untouched. Pass `--force-overwrite` only when you do not want backups. An edited `qa-check` is always left as it is, with no refresh or backup.
 
 ## Why Nauro?
 
