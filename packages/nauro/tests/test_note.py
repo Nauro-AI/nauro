@@ -7,6 +7,7 @@ without requiring a separate `nauro sync`. These tests lock in the contract.
 
 from pathlib import Path
 
+import pytest
 from nauro_core.constants import MAX_QUESTION_LENGTH, MAX_RATIONALE_LENGTH
 from typer.testing import CliRunner
 
@@ -169,6 +170,49 @@ def test_note_question_with_confidence_warns(tmp_path: Path, monkeypatch):
     result = runner.invoke(app, ["note", "--question", "Which queue to use", "-c", "high"])
     assert result.exit_code == 0, result.output
     assert "Warning: --rationale/--confidence apply to decisions only" in result.output
+
+
+@pytest.mark.parametrize("confidence", ["bogus", ""])
+@pytest.mark.parametrize("args", [["Which cache?"], ["Which cache", "--question"]])
+def test_note_question_ignores_an_invalid_confidence(
+    tmp_path: Path, monkeypatch, args: list[str], confidence: str
+):
+    """A question is recorded whatever --confidence says, with the one warning."""
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    decisions_before = sorted((store / "decisions").glob("*.md"))
+
+    result = runner.invoke(app, ["note", *args, "-c", confidence])
+    assert result.exit_code == 0, result.output
+    assert result.stderr == (
+        "Warning: --rationale/--confidence apply to decisions only; ignored for this question.\n"
+    )
+    assert args[0] in (store / "open-questions.md").read_text()
+    assert sorted((store / "decisions").glob("*.md")) == decisions_before
+
+
+@pytest.mark.parametrize("confidence", ["bogus", ""])
+@pytest.mark.parametrize("args", [["Use Redis"], ["Which cache?", "--decision"], [""]])
+def test_note_decision_rejects_an_invalid_confidence(
+    tmp_path: Path, monkeypatch, args: list[str], confidence: str
+):
+    """A decision with an invalid --confidence is a usage error and records nothing."""
+    _pid, store = register_project_v2("myproj", [tmp_path])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(tmp_path)
+    decisions_before = sorted((store / "decisions").glob("*.md"))
+    questions_before = (store / "open-questions.md").read_text()
+
+    result = runner.invoke(app, ["note", *args, "-c", confidence])
+    assert result.exit_code == 2, result.output
+    assert result.stdout == ""
+    assert (
+        f"Error: Invalid value for '--confidence' / '-c': {confidence!r} "
+        "is not one of high, medium, low.\n"
+    ) in result.stderr
+    assert sorted((store / "decisions").glob("*.md")) == decisions_before
+    assert (store / "open-questions.md").read_text() == questions_before
 
 
 def test_note_both_question_and_decision_warns(tmp_path: Path, monkeypatch):
