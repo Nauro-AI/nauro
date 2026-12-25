@@ -63,7 +63,7 @@ Do the lookup before you write down the expected result:
 4. If nothing relevant turns up, a requirement may still exist. Say so, and go on only if other independent evidence is enough and no mandatory check is left open.
 5. If a read is refused, fails, is incomplete or comes from another project, stop the lookup. Set aside what you could not verify, say what happened, and ask before going on without it. Do not retry, work around it, or switch project or interface. A mandatory check stays mandatory.
 
-**Citation.** Beside the prediction or the conflict, in a proposal too, give each record you rely on: the project by a name the user can share, the decision's number and version, and the rule with its scope. Say what kind of private detail you withheld, if any, and what the lookup missed or could not read, even if you rely on no record.
+**Citation.** Beside the prediction or the conflict, in a proposal too, give a shareable citation for each record you rely on: the project by a name the user can share, the decision's number and version, and the rule with its scope. Say what kind of information you omitted, if any, but never the private values themselves. Say what the lookup missed or could not read, even if you rely on no record.
 
 If records conflict or are too weak, cite them, ask one question as above and stop. If a record changes a prediction you already wrote, keep the original. The revised check needs new approval.
 
@@ -76,7 +76,7 @@ For a proposal, stop here.
 The user must say that they trust both revisions and what the chosen entry points actually run. Read those entry points first, at both revisions: build files, test scripts, hooks and plugins, with attention to what the change touched. Then show one plan with:
 
 - both full commit IDs, and how each separate copy is made
-- the expected result of each run and its source, with any decision citation, withheld details and lookup gaps from section 3
+- the expected result of each run and its source, with any shareable decision citation, the kind of information omitted and lookup gaps from section 3
 - every setup, build, test and check command in order: executable path, literal arguments, working directory and environment for each side
 - what each entry point runs in turn, such as the steps behind `make test`
 - the input and configuration files, with their content. They must be passive data that nothing executes. A configuration file that is code, such as a script module, does not qualify
@@ -141,7 +141,7 @@ Give one compact answer that someone can repeat after the scratch directory is g
 
 - the effect on the user, in one or two sentences
 - the expected result of each run, controls included, and its independent source, beside the prediction you wrote
-- any decision citation, withheld details and lookup gaps, as given in section 3
+- any shareable decision citation, the kind of information omitted and lookup gaps, as given in section 3, never the private values themselves
 - both commit IDs, how identity and configuration were established, and how to make and verify fresh independent copies at a new path
 - every setup, build, test and check command as run on each side, with its working directory and environment
 - the exact content and location of each input and configuration file, line endings included, or a recipe that recreates it without loss
@@ -153,7 +153,7 @@ Leave out secrets and raw private data. Say what you left out.
 
 Before you send the answer, do a final check: could a reader with a fresh checkout and only this answer reconstruct the comparison and every control that supports it, or the steps up to a block? They do not have the conversation, the plan or the scratch files, so define every short name and do not rely on any of those.
 
-If a detail is missing and you recorded it, add it. If you did not record it, or must withhold it, name it and say what cannot be repeated without it. Do not guess it or run anything again to get it. The recipe is a record, not permission to run it.
+If a detail is missing and you recorded it, add it. If you did not record it, or must withhold it, say what kind of detail it is, never a private value, and what cannot be repeated without it. Do not guess it or run anything again to get it. The recipe is a record, not permission to run it.
 
 - **Met before, missed after** supports a regression only if identity is verified, configuration is verified or a one-sided effect is the finding under section 5, both sides had the same input and conditions, the source requires what failed, and no setup fault, change of intent or problem shown by another control explains it instead. A control that fails because of the same defect does not rule it out.
 - **Missed on both** does not show a shared cause, and gives no verdict on the branch.
@@ -176,8 +176,8 @@ Without both, propose only and name what is missing. The exact check you propose
 
 Before the first launch:
 
-1. Put the exact proposal in the conversation, even if a grant already covers the run. Give each input a short ID. Record its task and why it tests that task, the source of the requirement with any decision citation, withheld details and lookup gaps from section 3, the argument list, the exact stdin, the exact expected stdout including any final newline, the required exit status and stderr, your assumptions, and what would show the expectation is wrong. State what remains unchecked.
-2. Write the check file in the format the guide defines. From then on it is the proposal. Put the rationale in a separate file beside it, keyed by the same IDs, with the same source, citation, withheld details and gaps.
+1. Put the exact proposal in the conversation, even if a grant already covers the run. Give each input a short ID. Record its task and why it tests that task, the source of the requirement with any shareable decision citation, the kind of information omitted and lookup gaps from section 3, the argument list, the exact stdin, the exact expected stdout including any final newline, the required exit status and stderr, your assumptions, and what would show the expectation is wrong. State what remains unchecked.
+2. Write the check file in the format the guide defines. From then on it is the proposal. Put the rationale in a separate file beside it, keyed by the same IDs, with the same source, shareable citation, kind of information omitted and lookup gaps, never the private values themselves.
 3. Compare both with what the user approved. If anything differs, stop and ask.
 4. Record which build each label stands for, how that was established, and the exact command.
 5. Do not change or regenerate these files afterwards, and keep the programs unchanged until the run ends.

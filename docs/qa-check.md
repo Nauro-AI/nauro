@@ -98,7 +98,7 @@ Source    Decision 12, version 1, active, project pennykeep: "Budget periods now
           the base commit, so it applies to both revisions.
 Expected  Payday is the 15th. A purchase on the 1st stays in the period that began on the
           15th, on both sides.
-Lookup    One search, decision 12 read in full, nothing withheld. A rule worded differently
+Lookup    One search, decision 12 read in full, nothing omitted. A rule worded differently
           may not have come up.
 ```
 
@@ -312,7 +312,7 @@ All fields are required, and unknown or repeated fields are refused. The file is
 
 Text is sent and compared as its exact UTF-8 bytes, so spaces, `\r\n`, `\u0000` and a missing final newline all matter. Input that is not UTF-8 cannot be written here.
 
-Write the reasons for each case in a file next to `CHECK.json`, keyed by ID. Add any decision citation with its withheld details and lookup gaps, the mapping from each label to a build, how you confirmed it, and the exact command. The report holds none of this, nor the source or arguments.
+Write the reasons for each case in a file next to `CHECK.json`, keyed by ID. Add any shareable decision citation, the kind of information omitted and lookup gaps, never the private values themselves. Also add the mapping from each label to a build, how you confirmed it, and the exact command. The report holds none of this, nor the source or arguments.
 
 ### Run it
 
