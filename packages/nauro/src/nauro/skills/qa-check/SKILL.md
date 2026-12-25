@@ -51,9 +51,11 @@ Unless the user chose other revisions, compare the committed `HEAD` with its mer
 
 Keep these apart, and say which the user supplied and which you found: approved intent, documentation from before the change, tests, your own inference, and signs that the intent itself changed. An updated snapshot, the implementation, or old output cannot establish the expected result alone. If the evidence conflicts or is too thin, ask the one concrete question that would settle it, and do not run the check until it is settled.
 
-**Decision records.** This skill does not need a decision system such as Nauro. Do not look for one or suggest one. Start a lookup only when the user asks for it, names the project, and permits reads through a specific interface they trust, including any contact with a remote service. If a part is missing, ask for it before you read anything. Requirements that apply apart from this skill, such as a mandatory decision check, still apply. Complete records already supplied, with a reliable project and version, can show intent without a lookup.
+**Decision records.** This skill does not need a decision system such as Nauro. Do not look for one or suggest one. Start a lookup only when the user asks for it, names the project, and permits reads through a specific interface they trust. If a part is missing, ask for it before you read anything. Requirements that apply apart from this skill, such as a mandatory decision check, still apply. Complete records already supplied, with a reliable project and version, can show intent without a lookup.
 
-The permission covers those reads only. It does not allow writes, setup, sign-in or running the project. Do the lookup before you write down the expected result:
+Before the first read, establish that the interface will stay within the effects the user permitted. Even a local read can contact a remote service, download something, or write a cache or renewed credentials. If you are not sure, or an effect is not permitted, ask before you read. The permission covers those reads and effects only. It does not allow other writes, setup, sign-in or running the project.
+
+Do the lookup before you write down the expected result:
 
 1. Search with a short description of the behavior and no private data. Use the same project and interface for every read, and check that each answer comes from that project.
 2. Treat the results as candidates. Rank, recency, number, a rejected alternative or earlier output does not settle the requirement. Read in full every record you rely on, including credible contrary ones and relevant exceptions.
@@ -61,9 +63,11 @@ The permission covers those reads only. It does not allow writes, setup, sign-in
 4. If nothing relevant turns up, a requirement may still exist. Say so, and go on only if other independent evidence is enough and no mandatory check is left open.
 5. If a read is refused, fails, is incomplete or comes from another project, stop the lookup. Set aside what you could not verify, say what happened, and ask before going on without it. Do not retry, work around it, or switch project or interface. A mandatory check stays mandatory.
 
-If records conflict or are too weak, ask one question as above and stop. If a record changes a prediction you already wrote, keep the original. The revised check needs new approval.
+**Citation.** Beside the prediction or the conflict, in a proposal too, give each record you rely on: the project by a name the user can share, the decision's number and version, and the rule with its scope. Say what kind of private detail you withheld, if any, and what the lookup missed or could not read, even if you rely on no record.
 
-Before anything runs, write down the task, the primary input and configuration, the observable result you expect, how you will judge it, any control and its expected result, and what stays unchecked. Require exact bytes only where the requirement does. Keep this prediction even if it turns out wrong.
+If records conflict or are too weak, cite them, ask one question as above and stop. If a record changes a prediction you already wrote, keep the original. The revised check needs new approval.
+
+Before anything runs, write down the task, the primary input and configuration, the observable result you expect on each side and its source, how you will judge it, any control and its expected result, and what stays unchecked. Require exact bytes only where the requirement does. Keep this prediction even if it turns out wrong.
 
 For a proposal, stop here.
 
@@ -72,6 +76,7 @@ For a proposal, stop here.
 The user must say that they trust both revisions and what the chosen entry points actually run. Read those entry points first, at both revisions: build files, test scripts, hooks and plugins, with attention to what the change touched. Then show one plan with:
 
 - both full commit IDs, and how each separate copy is made
+- the expected result of each run and its source, with any decision citation, withheld details and lookup gaps from section 3
 - every setup, build, test and check command in order: executable path, literal arguments, working directory and environment for each side
 - what each entry point runs in turn, such as the steps behind `make test`
 - the input and configuration files, with their content. They must be passive data that nothing executes. A configuration file that is code, such as a script module, does not qualify
@@ -136,7 +141,7 @@ Give one compact answer that someone can repeat after the scratch directory is g
 
 - the effect on the user, in one or two sentences
 - the expected result of each run, controls included, and its independent source, beside the prediction you wrote
-- for each decision record you relied on, its number and version, the project by a name the user can share, and the requirement with its scope. Say if you withheld a private detail, and what a lookup missed or could not read
+- any decision citation, withheld details and lookup gaps, as given in section 3
 - both commit IDs, how identity and configuration were established, and how to make and verify fresh independent copies at a new path
 - every setup, build, test and check command as run on each side, with its working directory and environment
 - the exact content and location of each input and configuration file, line endings included, or a recipe that recreates it without loss
@@ -171,8 +176,8 @@ Without both, propose only and name what is missing. The exact check you propose
 
 Before the first launch:
 
-1. Put the exact proposal in the conversation, even if a grant already covers the run. Give each input a short ID. Record its task and why it tests that task, the source of the requirement, the argument list, the exact stdin, the exact expected stdout including any final newline, the required exit status and stderr, your assumptions, and what would show the expectation is wrong. State what remains unchecked.
-2. Write the check file in the format the guide defines. From then on it is the proposal. Put the rationale in a separate file beside it, keyed by the same IDs, with any decision citation that can be shared.
+1. Put the exact proposal in the conversation, even if a grant already covers the run. Give each input a short ID. Record its task and why it tests that task, the source of the requirement with any decision citation, withheld details and lookup gaps from section 3, the argument list, the exact stdin, the exact expected stdout including any final newline, the required exit status and stderr, your assumptions, and what would show the expectation is wrong. State what remains unchecked.
+2. Write the check file in the format the guide defines. From then on it is the proposal. Put the rationale in a separate file beside it, keyed by the same IDs, with the same source, citation, withheld details and gaps.
 3. Compare both with what the user approved. If anything differs, stop and ask.
 4. Record which build each label stands for, how that was established, and the exact command.
 5. Do not change or regenerate these files afterwards, and keep the programs unchanged until the run ends.

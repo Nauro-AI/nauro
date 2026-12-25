@@ -74,21 +74,23 @@ If you already keep decisions in a Nauro project, you can ask the agent to find 
 Name the project and one interface you trust, and allow the reads. In this invented request, `pennykeep` is a budgeting project stored on your machine:
 
 ```
-/qa-check QA this branch against main. It changes when budgets reset. Look up the requirement in my local Nauro project pennykeep with the installed nauro command. I trust that project and that command for this lookup, and you may read the project's decisions. Show me the decision and the expected result before anything runs.
+/qa-check QA this branch against main. It changes when budgets reset. Look up the requirement in my local Nauro project pennykeep with the installed nauro command. I trust that project and that command for this lookup, and you may read the project's decisions. For the lookup, that command must stay on this machine: no network contact, downloads or sign-in. Show me the decision and the expected result before anything runs.
 ```
 
-In Codex, start with `$qa-check`. For a hosted project, also say whether the agent may contact Nauro's server. Even a read can do that, and it can renew your sign-in. If anything is missing, the agent asks before it reads.
+In Codex, start with `$qa-check`. For a hosted project, also say whether the agent may contact Nauro's server. Even a read can do that, and it can renew your sign-in and save it. If anything is missing, or the agent cannot tell that the read stays within what you allowed, it asks first.
 
 With the command line, the lookup is a search, then a full read of each decision that matters:
 
 ```bash
-nauro check-decision "When does a budget period reset?" --project pennykeep
+NAURO_EMBEDDINGS=0 nauro check-decision "When does a budget period reset?" --project pennykeep
 nauro get-decision 12 --mode full --project pennykeep
 ```
 
-Always pass `--project`. Without it, the command picks the project from the current directory. The search matches words, so the top result may not be the rule you need, and an empty result does not mean there is none.
+`NAURO_EMBEDDINGS=0` turns off the optional embedding search for that one command, even if your settings turn it on. With it on, a search of a local project can download a model from Hugging Face and cache it, which this request does not allow. Put it before every search.
 
-A useful citation lets you find the decision and see why it applies:
+Always pass `--project`. Without it, the command picks the project from the current directory. The search matches words, so the top result may not be the rule you need, and an empty result does not mean there is none. It returns active decisions only. If an older rule may apply to the base commit, follow `supersedes` to the decision that was replaced. If a decision you read was itself replaced, follow `superseded_by`. Read those in full too.
+
+You see the citation with the expected result in a proposal or a plan, before anything runs, and again in the answer. A useful one lets you find the decision and see why it applies:
 
 ```text
 Source    Decision 12, version 1, active, project pennykeep: "Budget periods now align to
@@ -96,6 +98,8 @@ Source    Decision 12, version 1, active, project pennykeep: "Budget periods now
           the base commit, so it applies to both revisions.
 Expected  Payday is the 15th. A purchase on the 1st stays in the period that began on the
           15th, on both sides.
+Lookup    One search, decision 12 read in full, nothing withheld. A rule worded differently
+          may not have come up.
 ```
 
 If the decision changed between the two commits, each side gets its own expected result, and the difference alone is not a regression. If decisions conflict, you get one question and nothing runs. If a read fails or reaches the wrong project, the agent stops the lookup, tells you, and asks before it goes on without it. It does not retry, sign in or try another project.
@@ -104,7 +108,7 @@ Permission to read decisions is not approval to run anything. You can ask for a 
 
 ## Approve the plan
 
-Before anything runs, you get one plan with the expected result and every command, input and write, and what happens to the scratch directory. Check that:
+Before anything runs, you get one plan with the expected result, its source and every command, input and write, and what happens to the scratch directory. Check that:
 
 - both commits are the ones you mean, and you trust them and everything the build and test commands start
 - the expected result comes from a requirement you agree with, not from what the code prints
@@ -308,7 +312,7 @@ All fields are required, and unknown or repeated fields are refused. The file is
 
 Text is sent and compared as its exact UTF-8 bytes, so spaces, `\r\n`, `\u0000` and a missing final newline all matter. Input that is not UTF-8 cannot be written here.
 
-Write the reasons for each case in a file next to `CHECK.json`, keyed by ID. Add the mapping from each label to a build, how you confirmed it, and the exact command. The report holds none of this, nor the source or arguments.
+Write the reasons for each case in a file next to `CHECK.json`, keyed by ID. Add any decision citation with its withheld details and lookup gaps, the mapping from each label to a build, how you confirmed it, and the exact command. The report holds none of this, nor the source or arguments.
 
 ### Run it
 
