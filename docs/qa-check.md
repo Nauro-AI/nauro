@@ -67,6 +67,41 @@ It compares your last commit with the point where the branch left your local `ma
 
 The agent reads your code, and any output it captures, with its usual permissions and model access. Keep secrets out of the inputs.
 
+### Optional: look up a decision
+
+If you already keep decisions in a Nauro project, you can ask the agent to find the one that says what your change should do. It looks only when you ask. The skill from Nauro 1.24.0 does not have this step, so [install the copy from this repository](#install-the-skill).
+
+Name the project and one interface you trust, and allow the reads. In this invented request, `pennykeep` is a budgeting project stored on your machine:
+
+```
+/qa-check QA this branch against main. It changes when budgets reset. Look up the requirement in my local Nauro project pennykeep with the installed nauro command. I trust that project and that command for this lookup, and you may read the project's decisions. Show me the decision and the expected result before anything runs.
+```
+
+In Codex, start with `$qa-check`. For a hosted project, also say whether the agent may contact Nauro's server. Even a read can do that, and it can renew your sign-in. If anything is missing, the agent asks before it reads.
+
+With the command line, the lookup is a search, then a full read of each decision that matters:
+
+```bash
+nauro check-decision "When does a budget period reset?" --project pennykeep
+nauro get-decision 12 --mode full --project pennykeep
+```
+
+Always pass `--project`. Without it, the command picks the project from the current directory. The search matches words, so the top result may not be the rule you need, and an empty result does not mean there is none.
+
+A useful citation lets you find the decision and see why it applies:
+
+```text
+Source    Decision 12, version 1, active, project pennykeep: "Budget periods now align to
+          the user's payday rather than the calendar 1st." It replaced decision 11 before
+          the base commit, so it applies to both revisions.
+Expected  Payday is the 15th. A purchase on the 1st stays in the period that began on the
+          15th, on both sides.
+```
+
+If the decision changed between the two commits, each side gets its own expected result, and the difference alone is not a regression. If decisions conflict, you get one question and nothing runs. If a read fails or reaches the wrong project, the agent stops the lookup, tells you, and asks before it goes on without it. It does not retry, sign in or try another project.
+
+Permission to read decisions is not approval to run anything. You can ask for a lookup with a proposal too: the agent reads the decisions, proposes the check and stops.
+
 ## Approve the plan
 
 Before anything runs, you get one plan with the expected result and every command, input and write, and what happens to the scratch directory. Check that:
