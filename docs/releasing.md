@@ -107,6 +107,10 @@ per package, the checks, and the post-merge tag steps. Wait for **all** CI check
 green (lint incl. both guard scripts, import-linter, nauro + nauro-core across
 Python 3.11 to 3.14).
 
+The macOS tests run in `macos.yml`, separate from CI. A failed test there stops
+the release. If GitHub had no macOS machine, rerun it. A missing machine alone
+does not hold up the merge, because Step 6 requires these tests before tagging.
+
 ## Step 5 — Merge (GATE)
 
 On approval, squash-merge with a clean subject `Release ... (#NNN)`. Then
@@ -118,6 +122,21 @@ On approval, squash-merge with a clean subject `Release ... (#NNN)`. Then
 Only on explicit publish approval. Tag the merge commit and push — each tag
 triggers its trusted-publish workflow (OIDC, no tokens). A single-package
 release pushes its one tag.
+
+Before tagging, the platform tests must have passed on macOS on the merge commit
+on `main`. Normally that is a green `macos.yml` run for that commit (use the full
+SHA):
+
+```
+gh run list --workflow=macos.yml --commit <merge-sha>
+```
+
+If the run was cancelled, look at `gh run view <id>`. When GitHub had no machine,
+it prints "The job was not acquired by Runner of type hosted even after multiple
+attempts". Only in that case, rerun it once with `gh run rerun <id>`. If the
+rerun gets no machine either, passing the commands from
+`.github/workflows/platform-tests.yml` on a Mac checked out at that commit counts
+instead of the green run. A failed test always stops the release.
 
 For a paired release, push the nauro-core tag first. The nauro workflow smoke
 tests its built wheel in a fresh venv, which resolves the nauro-core floor from
