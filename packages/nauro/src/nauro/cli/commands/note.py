@@ -22,7 +22,7 @@ from nauro.store.journal import record_event
 from nauro.store.store_lock import store_write_lock
 
 
-def _validate_confidence(value: str) -> str:
+def _validate_confidence(value: str) -> None:
     """Reject an invalid ``--confidence`` with a usage error instead of a traceback.
     The option stays a plain string so the introspected CLI contract stays ``text``; the enum is
     the source of truth for the accepted set.
@@ -31,8 +31,9 @@ def _validate_confidence(value: str) -> str:
         DecisionConfidence(value)
     except ValueError as exc:
         choices = ", ".join(c.value for c in DecisionConfidence)
-        raise typer.BadParameter(f"{value!r} is not one of {choices}.") from exc
-    return value
+        raise typer.BadParameter(
+            f"{value!r} is not one of {choices}.", param_hint="'--confidence' / '-c'"
+        ) from exc
 
 
 def _active_decision_with_title(store: FilesystemStore, title: str) -> tuple[int, str] | None:
@@ -84,13 +85,16 @@ def note(
         "--confidence",
         "-c",
         help="Confidence: high, medium, low (decisions only; ignored for questions).",
-        callback=_validate_confidence,
     ),
 ) -> None:
     """Record a decision or question in the project store.
     Decisions land in decisions/NNN-title.md, questions append to open-questions.md, and every
     note regenerates AGENTS.md in all associated repos.
     """
+    is_question = question or (text.rstrip().endswith("?") and not decision)
+    if not is_question:
+        _validate_confidence(confidence)
+
     if not text.strip():
         typer.echo("Note text cannot be empty.", err=True)
         raise typer.Exit(1)
@@ -102,7 +106,6 @@ def note(
         )
         raise typer.Exit(1)
 
-    is_question = question or (text.rstrip().endswith("?") and not decision)
     if not is_question and rationale is not None and not rationale.strip():
         rationale = None
 
