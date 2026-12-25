@@ -614,9 +614,7 @@ def test_note_records_a_question_whose_text_matches_a_decision_title(tmp_path: P
 
 
 @pytest.mark.parametrize("title", ["!!!", "🎉", "---"])
-def test_note_rejects_decision_title_without_word_chars(
-    tmp_path: Path, monkeypatch, title: str
-):
+def test_note_rejects_decision_title_without_word_chars(tmp_path: Path, monkeypatch, title: str):
     """A decision title whose slug would be empty is refused without writing."""
     repo = tmp_path / "repo"
     repo.mkdir()
