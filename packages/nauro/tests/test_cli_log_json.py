@@ -14,6 +14,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
 from nauro_core.decision_model import Decision, DecisionStatus
 from typer.testing import CliRunner
 
@@ -281,6 +282,21 @@ class TestLogWarnsAboutOptionsThatDoNotApply:
         # -n 1 changed nothing: the listing is the one without it.
         assert with_limit.stdout == without.stdout
         assert "New storage choice" in with_limit.stdout
+
+    @pytest.mark.parametrize("flags", [[], ["--json"], ["--all"], ["--all", "--json"]])
+    @pytest.mark.parametrize("limit", ["0", "-1"])
+    def test_nonpositive_limit_with_decisions_warns_and_changes_nothing(
+        self, tmp_path, monkeypatch, limit, flags
+    ):
+        store = _setup_project(tmp_path, monkeypatch, scaffold=False)
+        _seed_supersession_pair(store)
+
+        with_limit = runner.invoke(app, ["log", "--decisions", *flags, "--limit", limit])
+        without = runner.invoke(app, ["log", "--decisions", *flags])
+        assert with_limit.exit_code == 0, with_limit.output
+        assert with_limit.stdout == without.stdout
+        assert "New storage choice" in with_limit.stdout
+        assert with_limit.stderr == "Warning: --limit does not apply with --decisions; ignored.\n"
 
     def test_decisions_without_limit_warns_nothing(self, tmp_path, monkeypatch):
         store = _setup_project(tmp_path, monkeypatch, scaffold=False)
