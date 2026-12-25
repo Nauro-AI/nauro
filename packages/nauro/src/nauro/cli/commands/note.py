@@ -10,6 +10,7 @@ from nauro_core.constants import (
 )
 from nauro_core.decision_model import DecisionConfidence, DecisionStatus
 from nauro_core.operations import flag_question as _flag_question_op
+from nauro_core.operations._decision_transitions import slugify_decision_title
 from nauro_core.operations.decision_lookup import scan_decision_records
 from nauro_core.operations.propose_decision import _write_decision_direct
 from nauro_core.validation import check_content_length, normalize_title
@@ -113,6 +114,13 @@ def note(
         typer.echo(
             f"Decision title exceeds maximum length of {MAX_TITLE_LENGTH} characters "
             f"(got {len(text)}); pass the reasoning via --rationale.",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+    if not is_question and not slugify_decision_title(text):
+        typer.echo(
+            "Decision title must contain at least one letter or digit.",
             err=True,
         )
         raise typer.Exit(1)

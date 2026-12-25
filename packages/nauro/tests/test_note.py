@@ -611,3 +611,51 @@ def test_note_records_a_question_whose_text_matches_a_decision_title(tmp_path: P
     assert result.exit_code == 0, result.output
     assert "Question added" in result.output
     assert "Use Postgres" in (store / "open-questions.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("title", ["!!!", "🎉", "---"])
+def test_note_rejects_decision_title_without_word_chars(
+    tmp_path: Path, monkeypatch, title: str
+):
+    """A decision title whose slug would be empty is refused without writing."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    decisions_before = sorted((store / "decisions").glob("*.md"))
+    result = runner.invoke(app, ["note", title, "--rationale", "no word in title"])
+
+    assert result.exit_code == 1
+    assert "at least one letter or digit" in result.stderr
+    assert sorted((store / "decisions").glob("*.md")) == decisions_before
+
+
+def test_note_accepts_decision_title_with_trailing_punctuation(tmp_path: Path, monkeypatch):
+    """Titles that still keep at least one letter or digit in their slug succeed."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(app, ["note", "a!!!"])
+
+    assert result.exit_code == 0, result.output
+    new_files = [f for f in (store / "decisions").glob("*.md") if f.name != "001-initial-setup.md"]
+    assert [f.name for f in new_files] == ["002-a.md"]
+
+
+def test_note_accepts_question_without_word_chars(tmp_path: Path, monkeypatch):
+    """The empty-slug guard applies to decisions only; questions have no filename slug."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _pid, store = register_project_v2("myproj", [repo])
+    scaffold_project_store("myproj", store)
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(app, ["note", "???"])
+
+    assert result.exit_code == 0, result.output
+    assert "Question added" in result.output
