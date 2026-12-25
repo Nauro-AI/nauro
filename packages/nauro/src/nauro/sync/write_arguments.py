@@ -104,3 +104,9 @@ def write_mode_schema(operation: str) -> dict[str, Any]:
         },
     }
     return {"oneOf": [submit, discover, recover]}
+
+
+def blank_state_rejection_reason(label: str = "Delta") -> str:
+    return (
+        f"{label} is blank. Pass the new current state as text. The current state was not changed."
+    )
