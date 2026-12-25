@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from itertools import pairwise
 from pathlib import Path
 
 from nauro_core.protocol import (
@@ -21,6 +22,7 @@ from nauro_core.protocol import (
 
 from nauro.constants import AGENTS_MD, MANUAL_SECTION_HEADER, SKILLS_SECTION_HEADER
 from nauro.mcp.payloads import build_guidance_payload
+from nauro.setup._markdown import UnclosedFenceError, unfenced_lines
 from nauro.setup.claude_bridge import ensure_claude_bridge
 from nauro.setup.outcomes import BridgeOutcome
 from nauro.store.generation_store import GenerationSnapshotStore
@@ -94,6 +96,7 @@ class PreservedSections:
     skills: str | None = None
     manual: str | None = None
     order: list[str] = field(default_factory=list)
+    unclosed_fence: bool = False
 
 
 def generate_agents_md(
@@ -293,6 +296,8 @@ def regenerate_agents_md_for_project(
             continue
         agents_md_path = repo_path / AGENTS_MD
         preserved = parse_preserved_sections(agents_md_path)
+        if preserved.unclosed_fence:
+            continue
         content = generate_agents_md(
             display_name,
             l0_payload,
@@ -323,7 +328,7 @@ def regenerate_agents_md_for_project(
 
 def remove_generated_agents_md(repo_path: Path) -> str | None:
     """Undo ``AGENTS.md`` generation in ``repo_path`` without destroying user content.
-    A generated file is reduced to its non-empty ``# Manual`` section, else unlinked.
+    Unless a fence is unclosed, keep only the non-empty ``# Manual`` section or unlink the file.
     Returns an indented status line, or ``None`` when nothing was Nauro-generated.
     """
     refusal = find_symlink(repo_path, AGENTS_MD)
@@ -337,19 +342,23 @@ def remove_generated_agents_md(repo_path: Path) -> str | None:
         if HEADER_MARKER in content or FOOTER_MARKER in content:
             return f"  {repo_path}: left AGENTS.md unchanged. Check for stale Nauro instructions."
         return None
-    manual = parse_preserved_sections(agents_md_path).manual
-    if manual:
+    preserved = parse_preserved_sections(agents_md_path)
+    if preserved.unclosed_fence:
+        status = "left AGENTS.md unchanged because a code fence is unclosed."
+    elif preserved.manual:
         # Keep the user's notes, drop everything Nauro generated (payload,
         # store-routing, skills, footer) so nothing points at the removed server.
         agents_md_path.write_text(
-            f"{MANUAL_SECTION_HEADER}\n\n{manual.rstrip()}\n", encoding="utf-8"
+            f"{MANUAL_SECTION_HEADER}\n\n{preserved.manual.rstrip()}\n", encoding="utf-8"
         )
-        return (
-            f"  {repo_path}: stripped generated AGENTS.md, kept your # Manual section. "
+        status = (
+            "stripped generated AGENTS.md, kept your # Manual section. "
             "To generate guidance again, move this file aside before re-adopting."
         )
-    agents_md_path.unlink()
-    return f"  {repo_path}: removed generated AGENTS.md"
+    else:
+        agents_md_path.unlink()
+        status = "removed generated AGENTS.md"
+    return f"  {repo_path}: {status}"
 
 
 def parse_preserved_sections(agents_md_path: Path) -> PreservedSections:
@@ -360,64 +369,46 @@ def parse_preserved_sections(agents_md_path: Path) -> PreservedSections:
     if not agents_md_path.exists():
         return PreservedSections()
 
-    content = read_text_lenient(agents_md_path)
-    skills_idx = _find_header(content, SKILLS_SECTION_HEADER)
-    manual_idx = _find_header(content, MANUAL_SECTION_HEADER)
+    lines = read_text_lenient(agents_md_path).split("\n")
+    headers = {SKILLS_SECTION_HEADER: "skills", MANUAL_SECTION_HEADER: "manual"}
+    markers: list[tuple[int, str | None]] = []
+    try:
+        # Generated questions can be truncated mid-fence. Only track fences
+        # from the first user section so they cannot hide the user's notes.
+        first = next((i for i, line in enumerate(lines) if line in headers), len(lines))
+        for offset, line in unfenced_lines(lines[first:], require_closed=True):
+            index = first + offset
+            if line in headers:
+                # Only the other section can end the current one.
+                if not markers or markers[-1][1] != headers[line]:
+                    markers.append((index, headers[line]))
+            elif line.startswith(FOOTER_MARKER):
+                markers.append((index, None))
+    except UnclosedFenceError:
+        # The fence can hide the real footer or a section. Neither regeneration nor
+        # removal can safely tell user notes from generated text in this file.
+        return PreservedSections(unclosed_fence=True)
 
-    skills = (
-        _extract_section_body(content, skills_idx, SKILLS_SECTION_HEADER, MANUAL_SECTION_HEADER)
-        if skills_idx != -1
-        else None
+    markers.append((len(lines), None))
+    sections: dict[str, str] = {}
+    for (start, name), (end, following) in pairwise(markers):
+        if name is None or name in sections:
+            continue
+        body = _section_body(lines, start + 1, end, strip_separator=following is None)
+        if body:
+            sections[name] = body
+    return PreservedSections(
+        skills=sections.get("skills"), manual=sections.get("manual"), order=list(sections)
     )
-    manual = (
-        _extract_section_body(content, manual_idx, MANUAL_SECTION_HEADER, SKILLS_SECTION_HEADER)
-        if manual_idx != -1
-        else None
-    )
-
-    # Order reflects sections that actually contain content. An empty `# Manual`
-    # body (always-emitted from generate_agents_md when no content) is treated
-    # as absent — round-trip stability when the user has no manual notes.
-    candidates: list[tuple[str, int]] = []
-    if skills is not None:
-        candidates.append(("skills", skills_idx))
-    if manual is not None:
-        candidates.append(("manual", manual_idx))
-    candidates.sort(key=lambda x: x[1])
-    order = [name for name, _ in candidates]
-
-    return PreservedSections(skills=skills, manual=manual, order=order)
 
 
-def _find_header(content: str, header: str) -> int:
-    """Return the start index of ``header`` at line start, or -1."""
-    if content.startswith(header + "\n"):
-        return 0
-    idx = content.find("\n" + header + "\n")
-    return -1 if idx == -1 else idx + 1
-
-
-def _extract_section_body(
-    content: str, header_idx: int, header: str, other_header: str
-) -> str | None:
-    """Return the body text following ``header`` until the other header or footer."""
-    body_start = header_idx + len(header + "\n")
-    rest = content[body_start:]
-
-    candidates: list[int] = []
-    other_marker = "\n" + other_header + "\n"
-    other_pos = rest.find(other_marker)
-    if other_pos != -1:
-        candidates.append(other_pos)
-    footer_pos = rest.find(FOOTER_MARKER)
-    if footer_pos != -1:
-        candidates.append(footer_pos)
-
-    end = min(candidates) if candidates else len(rest)
-    section = rest[:end].rstrip()
-    if end != other_pos:
+def _section_body(lines: list[str], start: int, end: int, *, strip_separator: bool) -> str:
+    """Trim blank lines around the body while retaining indentation on its first line."""
+    while start < end and not lines[start].strip():
+        start += 1
+    section = "\n".join(lines[start:end]).rstrip()
+    if strip_separator:
         body, _, last = section.rpartition("\n")
         if last.strip() == "---":
-            section = body
-    section = section.strip()
-    return section if section else None
+            return body.rstrip()
+    return section
