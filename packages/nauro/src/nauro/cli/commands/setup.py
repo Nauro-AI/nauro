@@ -39,9 +39,9 @@ setup_app = typer.Typer(help="Configure tool integrations.", no_args_is_help=Tru
 CHECK_HINT_LINE = 'Try it now from this shell: nauro check-decision "<approach>"'
 
 
-def _echo_outcomes(outcomes: list[ArtifactOutcome]) -> None:
+def _echo_outcomes(outcomes: list[ArtifactOutcome], *, remove: bool = False) -> None:
     """Echo every outcome, then exit 1 when any write did not land."""
-    if echo_outcomes(outcomes):
+    if echo_outcomes(outcomes, remove=remove):
         raise typer.Exit(code=1)
 
 
@@ -59,57 +59,44 @@ def _echo_report(
             header = f"Nothing to remove {target}:"
         else:
             header = f"Removed Nauro {target}:"
-    elif any(is_failure(outcome) for outcome in outcomes):
+    elif any(is_failure(outcome, remove=remove) for outcome in outcomes):
         header = f"Nauro setup {target} did not complete:"
     else:
         header = f"Configured Nauro {target}:"
-    typer.echo(f"{header}\n")
-    _echo_outcomes(outcomes)
+    typer.echo(header)
+    _echo_outcomes(outcomes, remove=remove)
 
 
-@setup_app.command(name="claude-code")
+@setup_app.command("claude-code")
 def claude_code(
-    project: str | None = typer.Option(
-        None, "--project", help="Project name (default: resolve from cwd)."
-    ),
-    remove: bool = typer.Option(
-        False, "--remove", help="Remove Nauro integration instead of adding it."
-    ),
+    project: str | None = typer.Option(None, "--project", "-p", help="Project name or id."),
+    remove: bool = typer.Option(False, "--remove", help="Remove the MCP entry."),
     with_hooks: bool = typer.Option(
-        False,
-        "--with-hooks",
-        help=(
-            "Wire Nauro's advisory UserPromptSubmit hook into each repo's "
-            "machine-local .claude/settings.local.json. The hook surfaces "
-            "related decisions as context each turn and never blocks."
-        ),
+        False, "--with-hooks", help="Also install the Claude Code prompt hook."
     ),
+    with_skills: bool = WITH_SKILLS_OPTION,
+    with_subagents: bool = WITH_SUBAGENTS_OPTION,
+    force_overwrite: bool = FORCE_OVERWRITE_OPTION,
 ) -> None:
-    """Configure Claude Code to use Nauro during sessions."""
-    project_name, _store_path = resolve_target_project(project)
-    entry = _resolve_project_entry(project_name, _store_path.name)
-    project_repos = [Path(rp) for rp in entry["repo_paths"]]
-
+    """Register the Nauro MCP server in each of the project's repos."""
+    pid, _name, repos = resolve_target_project(project)
     outcomes = claude_code_surfaces(
-        project_repos,
+        repos,
         remove=remove,
+        current_project_key=pid,
         with_hooks=with_hooks,
-        store_name=_store_path.name,
-        store_path=_store_path,
-        warn=lambda msg: typer.echo(msg, err=True),
+        with_skills=with_skills,
+        with_subagents=with_subagents,
+        force_overwrite=force_overwrite,
     )
-    _echo_report(
-        outcomes,
-        f"for project '{project_name}'",
-        remove=remove,
-        report_noop_removal=True,
-    )
-
+    echo_install_notices(outcomes)
+    _echo_report(outcomes, f" for project '{_name}'", remove=remove)
     if not remove:
-        typer.echo(
-            "\nNext: start a Claude Code session in one of the repos."
-            " The MCP server will start automatically."
-        )
+        suffix = " The MCP server will start automatically."
+        if _mcp_refused(outcomes):
+            suffix = ""
+        typer.echo(f"\nNext: start a Claude Code session in one of the repos.{suffix}")
+        typer.echo(CHECK_HINT_LINE)
         if with_hooks:
             typer.echo(f"\n{HOOKS_NOTICE}")
         typer.echo(f"\n{CHECK_HINT_LINE}")
@@ -178,7 +165,7 @@ def codex(
     ),
 ) -> None:
     """Configure Codex CLI to use Nauro (~/.codex/config.toml or $CODEX_HOME/config.toml)."""
-    _echo_outcomes(codex_surfaces(remove=remove, with_hooks=with_hooks))
+    _echo_outcomes(codex_surfaces(remove=remove, with_hooks=with_hooks), remove=remove)
 
     if not remove:
         override = codex_home_override()
@@ -275,3 +262,15 @@ def all_(
     if not remove:
         typer.echo(f"\n{ALL_RESTART_NOTICE}")
         typer.echo(f"\n{CHECK_HINT_LINE}")
+
+
+def _mcp_refused(outcomes: list[ArtifactOutcome]) -> bool:
+    return any(
+        getattr(outcome, "label", "") == ".mcp.json"
+        and getattr(getattr(outcome, "kind", None), "name", "") in {"REFUSED_SYMLINK", "REFUSED_TRACKED"}
+        for outcome in outcomes
+    )
+
+
+
+
