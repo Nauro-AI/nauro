@@ -221,93 +221,10 @@ jobs:
             paired-integration.xml
           if-no-files-found: ignore
 
-  test-generation-control-platforms:
-    strategy:
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
-      - run: uv python install 3.12
-      - run: uv sync --locked --package nauro --all-extras --python 3.12
-      - run: >-
-          uv run --no-sync --package nauro pytest
-          packages/nauro/tests/test_auth.py
-          packages/nauro/tests/test_generation_discovery.py
-          packages/nauro/tests/test_generation_authority.py
-          packages/nauro/tests/test_generation_installation.py
-          packages/nauro/tests/test_generation_read.py
-          packages/nauro/tests/test_generation_store.py
-          packages/nauro/tests/test_generation_reads.py
-          packages/nauro/tests/test_generation_responses.py
-          packages/nauro/tests/test_history_transport.py
-          packages/nauro/tests/test_history_composition.py
-          packages/nauro/tests/test_read_dispatch.py
-          packages/nauro/tests/test_generation_refresh_state.py
-          packages/nauro/tests/test_generation_refresh.py
-          packages/nauro/tests/test_replica_control.py
-          packages/nauro/tests/test_generation_migration_assessment.py
-          packages/nauro/tests/test_generation_migration_plan.py
-          packages/nauro/tests/test_migration_stamp_identity.py
-          packages/nauro/tests/test_durable_flush_platform.py
-          packages/nauro/tests/test_migration_admission.py
-          packages/nauro/tests/test_migration_identity.py
-          packages/nauro/tests/test_migration_reassessment.py
-          packages/nauro/tests/test_migration_source_check.py
-          packages/nauro/tests/test_migration_writer_fence.py
-          packages/nauro/tests/test_migration_setup_fence.py
-          packages/nauro/tests/test_migration_legacy_fence.py
-          packages/nauro/tests/test_credential_platform.py
-          packages/nauro/tests/test_reference_auth.py
-          packages/nauro/tests/test_generation_credentials.py
-          packages/nauro/tests/test_generation_pool.py
-          packages/nauro/tests/test_generation_pool_reads.py
-          packages/nauro/tests/test_generation_renewal.py
-          packages/nauro/tests/test_generation_renewal_surfaces.py
-          packages/nauro/tests/test_decision_reference_startup.py
-          packages/nauro/tests/test_generation_attachment.py
-          packages/nauro/tests/test_generation_attachment_recovery.py
-          packages/nauro/tests/test_guided_generation_upgrade.py
-          packages/nauro/tests/test_migration_preservation.py
-          packages/nauro/tests/test_migration_installation.py
-          packages/nauro/tests/test_migration_reconciliation.py
-          packages/nauro/tests/test_migration_plan_crash.py
-          packages/nauro/tests/test_attach_routing.py
-          packages/nauro/tests/test_stdio_startup_authority.py
-          packages/nauro/tests/test_generation_connection_refusal.py
-          packages/nauro/tests/test_unchanged_generation_refresh.py
-          packages/nauro/tests/test_generation_capture_once.py
-          packages/nauro/tests/test_attachment_projection_reuse.py
-          packages/nauro/tests/test_generation_refresh_reuse.py
-          packages/nauro/tests/test_cursor_detection.py
-          packages/nauro/tests/test_sync/test_generation_acquisition.py
-          packages/nauro/tests/test_sync/test_generation_acquisition_fanout.py
-          packages/nauro/tests/test_sync/test_generation_byte_reuse.py
-          packages/nauro/tests/test_sync/test_submission_records_excluded.py
-          packages/nauro/tests/test_sync/test_replica_control_excluded.py
-          packages/nauro/tests/test_sync/test_push_admission.py
-          packages/nauro/tests/test_sync/test_pull_admission.py
-          packages/nauro/tests/test_sync/test_read_admission.py
-          packages/nauro/tests/test_sync/test_restore_admission.py
-          packages/nauro/tests/test_judgment_submission.py
-          packages/nauro/tests/test_judgment_transport.py
-          packages/nauro/tests/test_question_submission.py
-          packages/nauro/tests/test_question_responses.py
-          packages/nauro/tests/test_question_session_auth.py
-          packages/nauro/tests/test_share_submission.py
-          packages/nauro/tests/test_share_responses.py
-          packages/nauro/tests/test_share_session_auth.py
-          packages/nauro/tests/test_stack_submission.py
-          packages/nauro/tests/test_stack_responses.py
-          packages/nauro/tests/test_stack_session_auth.py
-          packages/nauro/tests/test_state_submission.py
-          packages/nauro/tests/test_state_responses.py
-          packages/nauro/tests/test_generation_write_delivery.py
-          packages/nauro/tests/test_generation_decision_routing.py
-          packages/nauro/tests/test_submission_records_windows.py -v --tb=short
+  test-platforms-windows:
+    uses: ./.github/workflows/platform-tests.yml
+    with:
+      os: windows-latest
 
   test-sync-path-admission-windows-python311:
     runs-on: windows-latest

@@ -1,0 +1,17 @@
+# Separate from CI so that a macOS machine GitHub never provides does not fail the CI run.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-platforms-macos:
+    uses: ./.github/workflows/platform-tests.yml
+    with:
+      os: macos-latest
