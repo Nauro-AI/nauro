@@ -34,11 +34,11 @@ No account required. No product analytics. [Optional cloud sync is unavailable](
 uv tool install nauro
 ```
 
-Python 3.11+ required. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) or use `pipx install nauro`.
+[Get uv](https://docs.astral.sh/uv/getting-started/installation/) or `pipx install nauro` (Python 3.11+). If uv installs 1.23.5 (Python 3.10), upgrade with `uv tool install --python 3.11 nauro`.
 
 ### Desktop app (macOS)
 
-The [free app for Apple silicon](https://github.com/Nauro-AI/nauro-app-releases/releases/latest/download/Nauro-macOS-arm64.dmg) installs the CLI and connects agents. Project already set up? [Add QA](#test-a-branch-experimental).
+The [free app for Apple silicon](https://github.com/Nauro-AI/nauro-app-releases/releases/latest/download/Nauro-macOS-arm64.dmg) installs the CLI and connects agents.
 
 <details>
 <summary>Watch the desktop app tour</summary>

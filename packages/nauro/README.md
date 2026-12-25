@@ -24,7 +24,7 @@ If a small repo plus a reliable AGENTS.md or CLAUDE.md keeps agents oriented, Na
 uv tool install nauro
 ```
 
-Use Python 3.11 or newer. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) or run `pipx install nauro`. If uv selects Python 3.10, use `uv tool install --python 3.11 nauro` for the current release.
+Use Python 3.11 or newer. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) or run `pipx install nauro`. If uv selects Python 3.10, the install output shows `nauro==1.23.5`. Use `uv tool install --python 3.11 nauro` for the current release.
 
 Nauro 1.23.5 is the last release that supports Python 3.10. To stay on 3.10, run `python -m pip install "nauro==1.23.5"` in a Python 3.10 virtual environment.
 
