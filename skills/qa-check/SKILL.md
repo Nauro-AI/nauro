@@ -58,7 +58,7 @@ Before the first read, establish that the interface will stay within the effects
 Do the lookup before you write down the expected result:
 
 1. Search with a short description of the behavior and no private data. Use the same project and interface for every read, and check that each answer comes from that project.
-2. Treat the results as candidates. Rank, recency, number, a rejected alternative or earlier output does not settle the requirement. Read in full every record you rely on, including credible contrary ones and relevant exceptions.
+2. Treat the results as candidates. Open only plausible ones, records the user named, and relevant references in evidence you may read, such as an exception or a replaced decision. Never guess or enumerate decision numbers, not even to read a header or after a miss. Rank, recency, number, a rejected alternative or earlier output does not settle the requirement. Read in full every record you rely on, including credible contrary ones and relevant exceptions.
 3. Check each record's status, version, scope and effective period against each revision. If the intent changed between them, write an expected result for each. That difference alone is not a regression.
 4. If nothing relevant turns up, a requirement may still exist. Say so, and go on only if other independent evidence is enough and no mandatory check is left open.
 5. If a read is refused, fails, is incomplete or comes from another project, stop the lookup. Set aside what you could not verify, say what happened, and ask before going on without it. Do not retry, work around it, or switch project or interface. A mandatory check stays mandatory.
