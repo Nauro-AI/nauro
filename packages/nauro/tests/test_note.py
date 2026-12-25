@@ -623,7 +623,7 @@ def test_note_rejects_decision_title_without_word_chars(tmp_path: Path, monkeypa
     monkeypatch.chdir(repo)
 
     decisions_before = sorted((store / "decisions").glob("*.md"))
-    result = runner.invoke(app, ["note", title, "--rationale", "no word in title"])
+    result = runner.invoke(app, ["note", "--rationale", "no word in title", "--", title])
 
     assert result.exit_code == 1
     assert "at least one letter or digit" in result.stderr
