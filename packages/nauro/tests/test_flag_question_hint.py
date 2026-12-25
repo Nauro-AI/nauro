@@ -96,3 +96,12 @@ def test_hint_skipped_for_discovery_pointers(scaffolded_store, pointer):
 
     assert "hint" not in result
     assert result["status"] == "ok"  # the pointer still logged; only the hint is skipped
+
+
+def test_tool_flag_question_context_line_break_rejects(scaffolded_store):
+    oq = scaffolded_store / "open-questions.md"
+    before = oq.read_text() if oq.exists() else None
+    with patch("nauro.mcp.tools._try_push"):
+        res = tool_flag_question(scaffolded_store, question="Cache reads?", context="a\nb")
+    assert res["status"] == "rejected" and res["error"]["reason"] == "Question must be a single line (no line breaks)."
+    assert (oq.read_text() if oq.exists() else None) == before

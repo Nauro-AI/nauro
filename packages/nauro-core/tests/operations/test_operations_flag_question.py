@@ -600,3 +600,15 @@ def test_both_question_and_resolved_by_rejects() -> None:
     assert result.error is not None
     # Neither action ran — no append, no resolve.
     assert store.read_file(OPEN_QUESTIONS_MD) == before
+
+
+@pytest.mark.parametrize("q", ['\nA', 'A\nB', 'B\n', '\rA', 'A\rB', 'B\r', '\r\nA', 'A\r\nB', 'B\r\n'])
+def test_question_line_break_rejects(q: str) -> None:
+    store = InMemoryStore()
+    assert flag_question(store, "First?").num == 1
+    before = store.read_file(OPEN_QUESTIONS_MD)
+    res = flag_question(store, question=q)
+    assert res.status == "rejected"
+    assert res.error is not None and res.error.reason == "Question must be a single line (no line breaks)."
+    assert store.read_file(OPEN_QUESTIONS_MD) == before
+    assert flag_question(store, "Second?").num == 2
