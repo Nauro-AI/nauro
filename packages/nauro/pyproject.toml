@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "nauro"
 version = "1.24.0"
-description = "Decision system for software built with AI. Keep your project's direction in human hands as agents do more of the work."
+description = "Help coding agents build what you decided. Keep your project's direction in human hands as agents do more of the work."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"

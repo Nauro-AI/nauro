@@ -20,7 +20,7 @@ def test_app_shows_help():
     assert "nauro" in result.output.lower()
     normalized = " ".join(strip_ansi(result.output).split())
     assert (
-        "Decision system for software built with AI. Keep your project's direction "
+        "Help coding agents build what you decided. Keep your project's direction "
         "in human hands as agents do more of the work." in normalized
     )
     assert "doctrine once" not in result.output

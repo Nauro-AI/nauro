@@ -1,21 +1,22 @@
 # Nauro
 
-Decision system for software built with AI
+Help coding agents build what you decided
 
 Keep your project's direction in human hands as agents do more of the work.
 
-Nauro keeps a living project record. It combines project scope, current state, and open questions with human-approved project judgment: intent, goals, decisions, rationale, tradeoffs, and rejected paths. Project judgment is the human-ratified part of the record; context is the relevant slice of the record an agent receives for the work in front of it. Works with Claude, Cursor, Codex, and any MCP client.
+Nauro gives Claude Code, Codex, Cursor and other MCP clients a shared record of your project's decisions. Before changing code, an agent can look up what you chose, why and which alternatives you ruled out. After you commit, ask Claude Code or Codex to [test one command-line task](#test-a-branch-with-qa-check) with the experimental `qa-check` skill.
 
-## How the loop works
+The 1.x stability policy covers the CLI, local stdio MCP contract, store format and curated `nauro-core` API. Cloud sync and hosted MCP are versioned separately.
 
-1. Nauro orients the agent with project scope, current state, open questions, and relevant prior judgment.
-2. You and the agent clarify missing intent, constraints, or tradeoffs.
-3. If the work needs new or revised judgment, the agent drafts it and waits for your explicit approval.
-4. The agent plans, recommends, or implements with that context in view.
-5. The agent explains how the context shaped the result, and you accept, correct, except, reopen, or supersede it in conversation.
-6. The agent proposes current-state updates as exact text and records them only after you approve, so later connected agents inherit the updated state and approved judgment.
+## How decisions carry over
 
-The markdown store, context summaries, BM25 retrieval, advisory checks, and optional sync support this loop. They do not replace your judgment or silently change project truth.
+1. Your agent looks up relevant decisions, the project's current state and open questions.
+2. You discuss what to change. If you need a new or revised decision, Nauro instructs the agent to show you the draft and wait for your approval.
+3. The agent can save the approved decision as local Markdown. Other agents connected to the same project can read it in later sessions.
+
+`check_decision` ranks related decisions by keyword relevance (BM25). You and your agent judge whether they apply. A match never blocks a change. Nauro tells agents to get approval before calling `propose_decision`. The tool can write immediately, without asking you itself. You can also ask the agent to draft a project update so the next session knows where you stopped.
+
+If a small repo plus a reliable AGENTS.md or CLAUDE.md keeps agents oriented, Nauro may be more than you need.
 
 ## Install
 
@@ -23,26 +24,22 @@ The markdown store, context summaries, BM25 retrieval, advisory checks, and opti
 uv tool install nauro
 ```
 
-No `uv`? Install it with `curl -LsSf https://astral.sh/uv/install.sh | sh` (macOS/Linux) or the [PowerShell line](https://docs.astral.sh/uv/getting-started/installation/) on Windows. Already on Python 3.11+? `pipx install nauro` (or `pip install nauro`) works too.
+Use Python 3.11 or newer. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) or run `pipx install nauro`. If uv selects Python 3.10, the install output shows `nauro==1.23.5`. Use `uv tool install --python 3.11 nauro` for the current release.
 
-nauro 1.23.5 is the last release that supports Python 3.10. If uv picks Python 3.10, the install output shows `nauro==1.23.5`. Run `uv tool install --python 3.11 nauro` to get the current version. To stay on 3.10, run `python -m pip install "nauro==1.23.5"` in a Python 3.10 virtual environment.
+Nauro 1.23.5 is the last release that supports Python 3.10. To stay on 3.10, run `python -m pip install "nauro==1.23.5"` in a Python 3.10 virtual environment.
 
 Run `nauro --help` to find the bundled `AGENTS.md` guide to using the CLI and MCP tools. It works offline and is separate from each repository's project instructions.
 
 ## Try the demo (optional)
 
-Try Pennykeep, a fictional budgeting app, on macOS or Linux. No Nauro account required.
+Try Pennykeep, a fictional budgeting app, on macOS or Linux. No account required. Even in a new directory, Nauro reuses the first project it finds named `demo-project`. It overwrites sample files and the first snapshot. Added decisions remain and can change search results.
 
 ```bash
 cd "$(mktemp -d)"
 nauro init --demo
 ```
 
-Start Codex or Claude Code in that directory. Ask this in a fresh session.
-
-> Can we simplify reporting by having everyone's budget reset on the first of each month?
-
-To follow the reasoning yourself, run these read-only commands in the same directory. No agent setup is needed.
+Look up a proposed change and read the two decisions behind it.
 
 ```bash
 nauro check-decision "Can we simplify reporting by having everyone's budget reset on the first of each month?" --format text
@@ -50,29 +47,65 @@ nauro get-decision 12 --mode full --format text
 nauro get-decision 11 --mode full --format text
 ```
 
-The first command finds **Pay-cycle budget periods**. The next two show why it replaced **Calendar-month budget periods**. Pennykeep's testers saw money available at month-end that they needed for rent before the next paycheck. An agent might suggest grouping reports by calendar month while leaving budgets aligned to payday. That suggestion is separate from the team's recorded decision.
+In a fresh demo, the first command finds **Pay-cycle budget periods**. The next two show why it replaced **Calendar-month budget periods**. Pennykeep's testers saw money available at month-end that they needed for rent before the next paycheck. An agent might suggest grouping reports by calendar month while leaving budgets aligned to payday. That suggestion is separate from the team's recorded decision.
 
-For a separate tutorial on envelope budgeting, open the agent guide listed by `nauro --help`. See the [demo guide](https://nauro.ai/docs/quickstart#demo) for PowerShell commands.
+To try the same question with an agent, start a fresh Codex or Claude Code session in that directory and ask it to use the Nauro CLI.
 
-If a small repo plus a reliable AGENTS.md or CLAUDE.md keeps agents oriented, Nauro may be more than you need. Nauro is designed for context that must persist across longer histories, sessions, tools, repos, machines, or repeated handoffs.
+> Can we simplify reporting by having everyone's budget reset on the first of each month?
 
-`nauro graph` renders the store to one self-contained HTML file and opens it: a node-link map of every decision as the default view, plus drawn supersession lineage, a timeline, and a category browser. The demo store's consolidation, three retired decisions converging on the one that replaced them, draws as a fan. By default the file carries the full decision store, including each decision's body rendered as structured detail in the side panel, and lands in the store directory under `~/.nauro/` (in the Nauro home itself for a generation replica) rather than your repo; `--no-include-bodies` produces a redacted titles-and-metadata artifact for wider sharing.
+### Demo in PowerShell
 
-`nauro doctor` checks the store for structural defects: unparseable decision files, dangling or cyclic supersession refs, status contradictions, duplicate decision numbers, and duplicate active titles. It is deterministic and report-only: it never edits the store, and it exits 0 when the check completes, even if it finds defects. It exits 1 if it cannot resolve the target project or read a replica's installed generation. It also names one repairable defect separately: a supersession recorded on the newer decision but never written back to the older one.
+```powershell
+$demo = Join-Path $env:TEMP ([System.IO.Path]::GetRandomFileName())
+New-Item -ItemType Directory -Path $demo | Out-Null
+Set-Location $demo
+nauro init --demo
+```
 
-`nauro repair` is the only command that acts on what doctor names, and it acts on that one shape. When a single decision in the store claims to supersede another that is still active with no reference back, it shows you both decisions with their versions and dates, states the exact field change, and asks. Anything less clear-cut, such as two decisions claiming the same predecessor, a cycle, or a file that will not parse, is reported with guidance and left alone. Nothing is written without your answer, and there is no flag to skip the question.
+Use the same `nauro check-decision` and `nauro get-decision` commands as above.
 
 ## Use it on your repo
 
-Return to your repository before running `nauro setup` so you don't connect your MCP client to the demo. For real-project setup (`nauro init` / `nauro adopt`) and cross-surface access, see the [quickstart](https://nauro.ai/docs/quickstart). The [MCP tool reference](https://nauro.ai/docs/mcp) covers every tool.
+Leave the demo directory first. In the root of your Git repository, run `nauro adopt` to create a local project and connect your agents. For separate steps, run `nauro init`, then `nauro setup all`.
 
-For cross-surface onboarding, run `nauro adopt --with-skills --with-subagents`. Plain adopt installs `nauro-adopt`. `--with-skills` adds `nauro-ship-task`, `nauro-context`, `nauro-loop`, and `nauro-interview`, plus `qa-check` for Claude Code and Codex. `--with-subagents` adds Nauro's planner, executor, reviewer, tech-lead, and investigator agents for Claude Code, Cursor, and Codex; the investigator is read-only and studies Claude Code and Codex session logs for supported defects, repeated friction, and drift. Cursor stores its native project agents under `.cursor/agents/`.
+For the optional skills and agents, use `nauro adopt --with-skills --with-subagents` instead. Plain `nauro adopt` installs `nauro-adopt`. `--with-skills` adds `nauro-ship-task`, `nauro-context`, `nauro-loop`, and `nauro-interview`, plus `qa-check` for Claude Code and Codex.
 
-Cursor runs `nauro-ship-task` natively. `nauro-loop` Program Delivery stays on hold. `nauro adopt` and `nauro setup all` wire Cursor only when a `~/.cursor` directory or a repository `.cursor/` directory exists; otherwise they skip it, and `nauro setup cursor` wires it later.
+`--with-subagents` adds Nauro's planner, executor, reviewer, tech-lead and investigator agents for Claude Code, Cursor and Codex. The investigator is instructed to work read-only when reviewing Claude Code and Codex session logs for defects and repeated friction. Cursor stores its project agents under `.cursor/agents/`.
 
-Restart, then seed the store with `/nauro-adopt` in Claude Code, `$nauro-adopt` in Codex, or `@nauro-adopt` in Cursor Agent chat. Cursor requires a working durable absolute Nauro executable for user-global `~/.cursor/mcp.json`; otherwise installation fails. Claude/Codex retain their existing fallback behavior. Follow the migration steps below before changing legacy wiring. Commit `.nauro/config.json`, `.cursor/rules/nauro-*.mdc`, and `.cursor/agents/nauro-*.md`. Keep the global MCP configuration machine-local.
+Cursor runs `nauro-ship-task` natively. `nauro-loop` Program Delivery stays on hold in Cursor. `nauro adopt` and `nauro setup all` configure Cursor only when `~/.cursor` or a repository `.cursor/` exists. To add Cursor later, run `nauro setup cursor` for MCP, then `nauro setup all --with-skills --with-subagents` for project rules and agents.
 
-Cursor Cloud Agents need separate MCP configuration at `cursor.com/agents`. If you use Nauro's hosted connector there, link and sync the project first.
+Restart your agent. Run `/nauro-adopt` in Claude Code, `$nauro-adopt` in Codex or `@nauro-adopt` in Cursor Agent chat. Review the proposals and explicitly approve each decision you want saved. In a new session, ask why you made one of those choices.
+
+Review `.nauro/config.json` before sharing it. In Cursor, you can share project rules in `.cursor/rules/nauro-*.mdc` and agents in `.cursor/agents/nauro-*.md`. Keep the global MCP configuration on your machine. See [Cursor migration](#cursor-migration) before changing an existing setup.
+
+Re-running onboarding refreshes Nauro-owned workflow files and saves differing copies as backups. It leaves third-party skills and agents untouched. Pass `--force-overwrite` only when you do not want backups. An edited `qa-check` is always left as it is, with no refresh or backup.
+
+Cursor Cloud Agents need separate MCP configuration at `cursor.com/agents`. Nauro's hosted connector is currently unavailable.
+
+### Test a branch with qa-check
+
+If `nauro --version` reports a version older than 1.24.0, upgrade first. For a uv install, use `uv tool upgrade nauro` on Python 3.11 or newer. To switch from Python 3.10, run `uv tool upgrade --python 3.11 nauro`. In an existing Nauro project, run these commands from the repository root. If you just ran `nauro adopt --with-skills`, skip to `nauro status`.
+
+```bash
+nauro setup all --with-skills
+nauro status
+```
+
+For 1.24.0, look for `Claude 6/6` or `Codex 6/6` on the Skills line. If the count is missing, lower or marked `partial`, read the setup messages. Setup can exit successfully while skipping `qa-check` because of linked or overlapping skills folders. Nauro leaves manual and edited copies of `qa-check` alone. To switch to the packaged skill, move your old copy outside every skills directory, keep it as a backup and rerun setup. Keep only one copy visible to each client.
+
+Have both branches, the build tools and the dependencies available locally. Start a fresh session on your branch. Try this in Claude Code.
+
+```text
+/qa-check QA this branch against main. Find what could have broken, test it, and show me the evidence.
+```
+
+In Codex, replace `/qa-check` with `$qa-check`. If a decision defines the expected behavior, include it in your request. The skill doesn't retrieve decisions automatically. For example, if you changed a budgeting CLI's reports, you might add, "Budgets must still reset on payday. Check what happens when a new month starts between paychecks."
+
+The agent should compare your last commit with the point where your branch left local `main`. Uncommitted changes are excluded. Your local `main` may be behind the remote.
+
+Review the proposed command-line check, the expected result and the exact commands. Commands run with your permissions. If you trust both commits and everything the commands run, say so and explicitly approve the plan. The agent should show the results from both versions or explain what prevented the check. A passing result covers only the task it tried.
+
+[Read the guide](https://github.com/Nauro-AI/nauro/blob/main/docs/qa-check.md#ask) or [install the skill without a Nauro project](https://github.com/Nauro-AI/nauro/blob/main/docs/qa-check.md#install-the-skill). The optional [runner](https://github.com/Nauro-AI/nauro/blob/main/docs/qa-runner.md) and [report reader](https://github.com/Nauro-AI/nauro/blob/main/docs/qa.md) require a repository checkout.
 
 ### Already maintain your own instructions?
 
@@ -82,41 +115,46 @@ When the agent can run the CLI and the repository has a Nauro project with relev
 
 Use `AGENTS.md` for Codex. For Claude Code, put the line in `CLAUDE.md` unless that file already imports `@AGENTS.md`. Start a fresh session and ask about a change that touches a recorded decision. Check whether the answer uses the reasoning behind it.
 
-The guide works without syncing. In a generated `AGENTS.md`, put custom rules under `# Manual`. Before running `nauro sync`, check `nauro sync --help` for your installed version. If it warns that custom instructions can be overwritten, protect those files in every associated repository first.
+The guide works without syncing. In a generated `AGENTS.md`, put custom rules under `# Manual`. From version 1.23.5, `nauro sync` leaves hand-written `AGENTS.md` files alone. Earlier versions can overwrite them, so upgrade first.
 
 ### Cursor migration
 
-First, from the affected repository root, run `nauro setup cursor`. Do not change legacy `.cursor/mcp.json` or its tracking unless setup reports global configuration was written or already correct. If setup fails or is uncertain, keep the legacy file and entry unchanged. This verifies configuration, not a live Cursor connection.
+Cursor requires a working durable absolute Nauro executable for user-global `~/.cursor/mcp.json`. Installation fails without it. Claude/Codex retain their existing fallback behavior.
 
-Before either remedy below, confirm the legacy entry has the installer's owned stdio shape: only `type`, `command`, and `args` fields; `type` absent or `stdio`; `args` exactly `["serve", "--stdio"]`; and `command` either bare `nauro`/`nauro.exe` or an absolute path whose filename is `nauro`/`nauro.exe` (case-insensitive). A key named `nauro` alone does not prove ownership. Preserve custom, hosted/HTTP, additional-field, and uncertain entries. Do not adapt an unrecognized entry to make it pass this check.
+First, from the affected repository root, run `nauro setup cursor`. Do not change legacy `.cursor/mcp.json` or its tracking unless setup reports global configuration was written or already correct. If setup fails or is uncertain, keep the legacy file and entry unchanged. You still need to check the live connection after restarting Cursor.
 
-Only after global configuration succeeds and ownership is confirmed:
+Before either remedy for a tracked file, confirm the legacy entry matches the installer's stdio configuration.
 
-- **Entire file intentionally machine-local:** from the affected repository root, run `git rm --cached .cursor/mcp.json`. This removes the file from Git's index and keeps the working copy. Commit that tracking change, then rerun `nauro setup cursor` for guarded migration. Do not use this path for shared configuration or unrelated content that should remain tracked.
-- **Shared tracked file:** Keep the file tracked. Manually remove only the confirmed installer-owned `mcpServers.nauro` entry. Preserve all other entries and configuration. Commit that targeted edit, then rerun `nauro setup cursor`. Do not remove the entire `mcpServers` object or shared file.
-- **Untracked owned entry:** let setup perform the guarded migration. No manual untracking is needed.
+- It has only `type`, `command`, and `args` fields, with `type` absent or `stdio`.
+- The `args` value is exactly `["serve", "--stdio"]`.
+- The `command` is either `nauro` or `nauro.exe`, or an absolute path ending in either filename (case-insensitive).
+
+A key named `nauro` alone does not prove ownership. Preserve custom, hosted/HTTP, additional-field, and uncertain entries. Do not adapt an unrecognized entry to make it pass this check.
+
+Choose the applicable step only after global setup succeeds and you confirm ownership.
+
+- **Entire file intentionally machine-local.** From the affected repository root, run `git rm --cached .cursor/mcp.json`. This removes the file from Git's index and keeps the working copy. Commit that tracking change, then rerun `nauro setup cursor` for guarded migration. Do not use this path for shared configuration or unrelated content that should remain tracked.
+- **Shared tracked file.** Keep the file tracked. Manually remove only the confirmed installer-owned `mcpServers.nauro` entry. Preserve all other entries and configuration. Commit that targeted edit, then rerun `nauro setup cursor`. Do not remove the entire `mcpServers` object or shared file.
+- **Untracked owned entry.** Let setup perform the guarded migration. No manual untracking is needed.
 
 Restart Cursor and verify its MCP connection after setup succeeds.
 
+## Inspect your project
 
-Re-running onboarding refreshes Nauro-owned workflow files and saves differing copies as backups. It leaves third-party skills and agents untouched. Pass `--force-overwrite` only when you do not want backups. An edited `qa-check` is always left as it is, with no refresh or backup.
+`nauro graph` opens an HTML map of the decision store. It includes full decision bodies by default. With `--no-include-bodies`, the file still contains titles, metadata and parts of open questions. Review it before sharing.
 
-## Why Nauro?
+`nauro doctor` checks for malformed records, broken references, conflicting statuses and duplicates. It never edits the store. Exit code 0 means the check finished, even if it reported defects. It exits 1 if it can't resolve the project or read a replica's installed generation.
 
-Nauro supports a human-ratified project-judgment loop. It captures what you decided and what you ruled out, with the reasoning, then brings related judgment into agent work. Keyword search over the decision store is one mechanism for putting prior reasoning in front of an agent at proposal time.
+`nauro repair` can fix a missing reference when one decision replaces another but the older decision still appears active. It shows the proposed change and asks before writing. It leaves ambiguous cases alone.
 
-No model judges your decisions. The check uses deterministic keyword retrieval (BM25), is advisory, and never blocks a change. Agents draft additions, updates, and supersessions; you explicitly approve each one before `propose_decision` commits it in one call.
+## Local and hosted use
 
-`check_decision` returns the related prior decisions (the `related_decisions` list in the response) so the agent can weigh them before proposing; Nauro ranks by keyword relevance and does not judge the proposal. On the approved `propose_decision` call, near-matches surface as advisory `similar_decisions`, and a clean proposal commits in one call. What you approve in one tool, every connected agent inherits; for example, a decision recorded in Claude Code is available later in Codex. The store is plain markdown in a folder you own. Run it fully locally with no account; cloud sync is opt-in.
-
-## Hosted allowance
-
-Nauro includes unlimited local usage, unlimited projects, and 5,000 remote MCP calls per month. For higher hosted limits, contact [thomas@nauro.ai](mailto:thomas@nauro.ai). See [nauro.ai/pricing](https://nauro.ai/pricing) for current details.
+Local projects are free and unlimited. You don't need a Nauro account. [Sign-in, cloud sync and remote MCP are currently unavailable](https://nauro.ai/status).
 
 ---
 
-Apache 2.0 license. Part of the [nauro-ai/nauro](https://github.com/nauro-ai/nauro) monorepo. Website: [nauro.ai](https://nauro.ai).
+Apache 2.0 license. Part of the [nauro-ai/nauro](https://github.com/nauro-ai/nauro) monorepo. Visit [nauro.ai](https://nauro.ai).
 
-Named for Peter Naur, whose 1985 paper *Programming as Theory Building* argued the real program is the theory in the programmer's mind, not the code. Every fresh agent session is the equivalent of losing that programmer.
+Named for Peter Naur's *Programming as Theory Building* (1985).
 
 <!-- mcp-name: ai.nauro/nauro -->

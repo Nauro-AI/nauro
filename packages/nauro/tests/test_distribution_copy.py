@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 
-TAGLINE = "Decision system for software built with AI"
+TAGLINE = "Help coding agents build what you decided"
 
 SUPPORT_LINE = "Keep your project's direction in human hands as agents do more of the work."
 
@@ -29,12 +29,77 @@ BUNDLED_SKILL_NAMES = (
     "nauro-interview",
 )
 
+PACKAGE_GUIDE = "packages/nauro/README.md"
+
+QA_REQUEST = (
+    "QA this branch against main. Find what could have broken, test it, and show me the evidence."
+)
+
+REPOSITORY_URL = "https://github.com/Nauro-AI/nauro/blob/main/"
+
 PUBLIC_COPY_PATHS = (
     *README_PATHS,
     "packages/nauro/pyproject.toml",
     "server.json",
     "packages/nauro/src/nauro/cli/main.py",
 )
+
+
+def _read(relative: str) -> str:
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+
+def _lines_outside_code(markdown: str) -> list[str]:
+    """Return the lines that are not in a fenced or indented code block."""
+    lines: list[str] = []
+    fenced = False
+    for line in markdown.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and not line.startswith("    "):
+            lines.append(line)
+    return lines
+
+
+def _headings(relative: str) -> list[tuple[int, str]]:
+    headings: list[tuple[int, str]] = []
+    for line in _lines_outside_code(_read(relative)):
+        if line.startswith("#"):
+            marks, _, text = line.partition(" ")
+            headings.append((len(marks), text))
+    return headings
+
+
+def _anchor(heading: str) -> str:
+    kept = "".join(char for char in heading.lower() if char.isalnum() or char in " -_")
+    return kept.replace(" ", "-")
+
+
+def _section(relative: str, anchor: str) -> str:
+    """Return the body a link to ``anchor`` opens, up to the next heading of its level or above."""
+    headings = _headings(relative)
+    start = [_anchor(text) for _, text in headings].index(anchor)
+    level, title = headings[start]
+    body = _read(relative).split(f"\n{'#' * level} {title}\n", 1)[1]
+    for next_level, next_title in headings[start + 1 :]:
+        if next_level <= level:
+            return body.split(f"\n{'#' * next_level} {next_title}\n", 1)[0]
+    return body
+
+
+def _links(markdown: str) -> list[tuple[str, str]]:
+    """Return each inline link's label and target, and fail on a link that would not render."""
+    links: list[tuple[str, str]] = []
+    for line in _lines_outside_code(markdown):
+        parts = "`".join(line.split("`")[::2]).split("](")
+        for before, after in zip(parts, parts[1:], strict=False):
+            lead, opening, label = before.rpartition("[")
+            target, closing, _ = after.partition(")")
+            assert opening and not lead.endswith(("!", "\\")), line
+            assert label.strip() and "]" not in label, line
+            assert closing and target and " " not in target, line
+            links.append((label, target))
+    return links
 
 
 def test_root_readme_stays_within_first_use_scope() -> None:
@@ -65,21 +130,148 @@ def test_calendar_demo_is_separate_from_the_agent_guide():
     assert "Envelope budgeting method" in guide
 
 
-def test_readmes_offer_the_bundled_guides_optional_instruction():
+def test_readmes_warn_what_the_demo_reuses_before_it_runs() -> None:
+    for relative in README_PATHS:
+        warning, command, _ = _section(relative, "try-the-demo-optional").partition(
+            "nauro init --demo"
+        )
+        assert command, relative
+        for required in (
+            "Even in a new directory, Nauro reuses the first project it finds named "
+            "`demo-project`.",
+            "overwrites sample files and the first snapshot",
+            "Added decisions remain and can change search results",
+        ):
+            assert required in warning, (relative, required)
+    package = _section(PACKAGE_GUIDE, "try-the-demo-optional")
+    assert "In a fresh demo, the first command finds **Pay-cycle budget periods**" in package
+
+
+def test_readme_links_resolve_to_files_and_headings() -> None:
+    for relative in README_PATHS:
+        for _, target in _links(_read(relative)):
+            if target.startswith(REPOSITORY_URL):
+                path, _, anchor = target.removeprefix(REPOSITORY_URL).partition("#")
+            elif "://" in target:
+                continue
+            else:
+                path, _, anchor = target.partition("#")
+                # PyPI renders the package guide without the rest of the repository.
+                assert relative == "README.md" or not path, (relative, target)
+                path = path or relative
+            assert (ROOT / path).is_file(), (relative, target)
+            if anchor:
+                assert anchor in [_anchor(text) for _, text in _headings(path)], (relative, target)
+
+
+def test_root_links_reach_the_package_guidance() -> None:
+    links = _links(_read("README.md"))
+    for label, anchor, required in (
+        (
+            "PowerShell instructions",
+            "demo-in-powershell",
+            ("```powershell", "New-Item", "nauro init --demo"),
+        ),
+        (
+            "Setup details",
+            "use-it-on-your-repo",
+            ("nauro adopt", "nauro setup all", "nauro setup cursor"),
+        ),
+        (
+            "Custom instructions",
+            "already-maintain-your-own-instructions",
+            ("`AGENTS.md`", "`CLAUDE.md`"),
+        ),
+        ("Cursor migration", "cursor-migration", ("nauro setup cursor", "~/.cursor/mcp.json")),
+        (
+            "Upgrade Nauro",
+            "test-a-branch-with-qa-check",
+            ("nauro setup all --with-skills", "nauro status"),
+        ),
+    ):
+        assert (label, f"{PACKAGE_GUIDE}#{anchor}") in links, anchor
+        section = _section(PACKAGE_GUIDE, anchor)
+        for text in required:
+            assert text in section, (anchor, text)
+
+
+def test_package_guide_offers_the_bundled_guides_optional_instruction():
     from nauro.cli.main import AGENT_GUIDE
 
     guide = AGENT_GUIDE.read_text(encoding="utf-8")
     snippet = next(line for line in guide.splitlines() if line.startswith("> Before recommending"))
     assert "read the relevant decisions in full" in snippet
     assert "nauro --help" in snippet
-    for relative in README_PATHS:
-        instructions = (
-            (ROOT / relative)
-            .read_text(encoding="utf-8")
-            .split("### Already maintain your own instructions?", 1)[1]
-        )
-        for required in (snippet, "`AGENTS.md`", "`CLAUDE.md`", "`nauro sync`", "`# Manual`"):
-            assert required in instructions, relative
+    instructions = _section(PACKAGE_GUIDE, "already-maintain-your-own-instructions")
+    assert snippet in instructions.splitlines()
+    for required in (
+        "Use `AGENTS.md` for Codex",
+        "put the line in `CLAUDE.md` unless that file already imports `@AGENTS.md`",
+        "put custom rules under `# Manual`",
+        "`nauro sync` leaves hand-written `AGENTS.md` files alone",
+        "Earlier versions can overwrite them",
+    ):
+        assert required in instructions, required
+
+
+def test_root_readme_says_how_sync_treats_custom_instructions() -> None:
+    adoption = _section("README.md", "use-it-on-your-repo")
+    assert "`nauro sync` preserves hand-written `AGENTS.md` files" in adoption
+    assert "custom rules under `# Manual` in generated files" in adoption
+
+
+def test_readmes_explain_how_to_get_and_ask_for_the_qa_check() -> None:
+    package_anchor = "test-a-branch-with-qa-check"
+    root = _section("README.md", "test-a-branch-experimental")
+    package = _section(PACKAGE_GUIDE, package_anchor)
+    for label in ("Upgrade Nauro", "Troubleshoot partial installs"):
+        assert (label, f"{PACKAGE_GUIDE}#{package_anchor}") in _links(root), label
+    assert "check `nauro status` for `Claude 6/6`" in root
+    assert "nauro setup all --with-skills\nnauro status\n" in package
+    for relative, section, base, ask, install in (
+        ("README.md", root, "", "QA guide", "Install without a Nauro project"),
+        (
+            PACKAGE_GUIDE,
+            package,
+            REPOSITORY_URL,
+            "Read the guide",
+            "install the skill without a Nauro project",
+        ),
+    ):
+        links = _links(section)
+        assert (ask, f"{base}docs/qa-check.md#ask") in links, relative
+        assert (install, f"{base}docs/qa-check.md#install-the-skill") in links, relative
+        for required in (
+            "nauro setup all --with-skills",
+            "`Claude 6/6` or `Codex 6/6`",
+            f"/qa-check {QA_REQUEST}",
+            "`$qa-check`",
+            "explicitly approve the plan",
+            "Commands run with your permissions",
+        ):
+            assert required in section, (relative, required)
+    assert "older than 1.24.0" in package
+    assert "uv tool upgrade nauro" in package
+    assert "uv tool upgrade --python 3.11 nauro" in package
+    assert "Nauro leaves manual and edited copies of `qa-check` alone" in package
+    assert "outside every skills directory" in package
+
+
+def test_readmes_keep_the_qa_check_within_what_it_does() -> None:
+    root = _section("README.md", "test-a-branch-experimental")
+    package = _section(PACKAGE_GUIDE, "test-a-branch-with-qa-check")
+    assert "`qa-check` doesn't retrieve decisions automatically" in root
+    assert "The skill doesn't retrieve decisions automatically" in package
+    assert "Include the rule you care about" in root
+    assert "include it in your request" in package
+    assert "excluding uncommitted changes" in root
+    assert "Uncommitted changes are excluded" in package
+    assert "experimental `qa-check` skill" in _read(PACKAGE_GUIDE)
+    assert "A passing result covers only the task it tried" in package
+    checkout_only = next(line for line in package.splitlines() if "docs/qa-runner.md" in line)
+    assert ("runner", f"{REPOSITORY_URL}docs/qa-runner.md") in _links(checkout_only)
+    assert ("report reader", f"{REPOSITORY_URL}docs/qa.md") in _links(checkout_only)
+    assert "require a repository checkout" in checkout_only
 
 
 def test_readmes_carry_tagline_support_line_and_fit_boundary() -> None:
@@ -99,11 +291,7 @@ def test_readmes_carry_cursor_and_skill_onboarding_contract() -> None:
         assert "/nauro-adopt" in text, relative
         assert "$nauro-adopt" in text, relative
         if relative == "README.md":
-            assert "https://nauro.ai/docs/agents-and-skills" in text
-            assert "https://nauro.ai/docs/quickstart" in text
             continue
-        assert "https://nauro.ai/docs/mcp" in text, relative
-        assert "https://nauro.ai/docs/quickstart" in text, relative
         assert "#readme" not in text, relative
         assert "nauro setup cursor" in text, relative
         assert ".cursor/mcp.json" in text, relative
@@ -154,13 +342,11 @@ def test_contributor_catalogs_describe_retrieval_without_judgment() -> None:
 
 
 def test_cursor_migration_guidance_preserves_order_and_ownership() -> None:
-    root = (ROOT / "README.md").read_text()
-    text = (ROOT / "packages/nauro/README.md").read_text()
-    for copy in (root, text):
-        assert "working durable absolute Nauro executable" in copy
-        assert "Claude/Codex retain their existing fallback behavior" in copy
-    assert "packages/nauro/README.md#cursor-migration" in root
-    guidance = text.split("### Cursor migration", 1)[1]
+    assert ("Cursor migration", f"{PACKAGE_GUIDE}#cursor-migration") in _links(_read("README.md"))
+    guidance = _section(PACKAGE_GUIDE, "cursor-migration")
+    assert "working durable absolute Nauro executable" in guidance
+    assert "Installation fails without it" in guidance
+    assert "Claude/Codex retain their existing fallback behavior" in guidance
     assert guidance.index("global configuration was written or already correct") < guidance.index(
         "Before either remedy"
     )
@@ -169,6 +355,8 @@ def test_cursor_migration_guidance_preserves_order_and_ownership() -> None:
         "only `type`, `command`, and `args` fields",
         "`type` absent or `stdio`",
         'exactly `["serve", "--stdio"]`',
+        "either `nauro` or `nauro.exe`, or an absolute path ending in either filename",
+        "A key named `nauro` alone does not prove ownership",
         "Preserve custom, hosted/HTTP, additional-field, and uncertain entries",
         "from the affected repository root",
         "keeps the working copy",
