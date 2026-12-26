@@ -293,6 +293,64 @@ This is only the core of the answer. The full one also shows the commits, how th
 - **Unresolved** means that the fix still breaks the same requirement.
 - **Inconclusive** means that the evidence is not enough either way. For example, the broken commit did not show the original failure or showed only a different one, the requirement changed, a commit or input is missing, or a needed step was refused. The answer still lists any miss it did verify.
 
+## Add a regression test
+
+Once you have confirmed a regression that the agent found with your project's own commands, you can ask for one test that would catch it. You get a patch that adds one new file to your existing tests. The skill from Nauro 1.24.0 does not have this step, so [install the copy from this repository](#install-the-skill).
+
+Start a new session in the project and paste the whole earlier answer below your request. For a draft only, in Claude Code:
+
+```
+/qa-check I confirm the regression below. Draft one regression test for it. Do not write or run anything.
+
+<the whole earlier answer>
+```
+
+To have the test tried as well, in Codex:
+
+```
+$qa-check I confirm the regression below. Draft one regression test for it, then show me a plan to demonstrate that it passes on the base and fails on the broken commit. Also run it on my proposed fix, commit <full commit ID of the fix>.
+
+<the whole earlier answer>
+```
+
+Both requests work in either client: start with `/qa-check` in Claude Code and `$qa-check` in Codex. Leave out the last sentence if there is no fix yet. If there is one, get its full ID as in [Verify a fix](#verify-a-fix). A draft has not been run, so nothing shows yet that it catches the regression.
+
+The new test can be code, and it runs with your permissions. Before you [approve the plan](#approve-the-plan), read the whole file and check that:
+
+- it is one new file in a test directory you already have, and nothing else changes
+- it only sets up its input, calls your program through your existing test suite and checks the result
+- the expected result comes from the requirement, not from what the program printed
+- the commits are the right ones, and the test command is the one your project normally uses
+
+Say no if any of this is wrong or unclear. If the file changes after you approve it, the agent needs your approval again. It stops if the test needs an edit to another file, if the failure depends on private data, or if a copy contains anything it should not.
+
+Suppose the suite of the invented `tally` example runs every `.case` file in `tests/data`. The patch and the core of the answer could be:
+
+```diff
+diff --git a/tests/data/word-of-min-length.case b/tests/data/word-of-min-length.case
+new file mode 100644
+--- /dev/null
++++ b/tests/data/word-of-min-length.case
+@@ -0,0 +1,3 @@
++min_length = 3
++text = an old map
++count = 2
+```
+
+```text
+The test catches the regression. The same file passed on the base and failed on the broken
+commit, where tally counted 0 words and docs/usage.md:14 requires 2. The case passed on the fix.
+
+revision   make test, one run each                         nearby   setting
+base       ok word-of-min-length                           2        0
+broken     FAILED word-of-min-length: expected 2, got 0    2        0
+fix        ok word-of-min-length                           2        0
+```
+
+This covers one failure and one run on each commit. It does not show that the test is stable or that the fix is right: the fix for three-letter words only, shown above, would pass this test too. To check the fix itself, also ask the agent to [verify it](#verify-a-fix). If the case was skipped, not found, or stopped by an import or setup error, the answer says that nothing was shown.
+
+The agent does not apply the patch, commit it or change your checkout. You decide whether to add the test. Until the fix is in, it should fail on your branch.
+
 ## Optional: compare exact output with the runner
 
 `scripts/qa_check.py` is a separate tool. It runs an approved check, saved as a JSON file, on two programs you already trust. It uses [the runner](qa-runner.md) and returns a report for [the report reader](qa.md). It suits small programs that read stdin and print exact output, and it cannot use your project's files or configuration. It needs a checkout of this repository, but no Nauro project, account or installed `nauro` command. The script and the check format are experiments and may change without notice.
