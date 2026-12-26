@@ -10,6 +10,7 @@ from nauro_core.constants import (
 )
 from nauro_core.decision_model import DecisionConfidence, DecisionStatus
 from nauro_core.operations import flag_question as _flag_question_op
+from nauro_core.operations._decision_transitions import slugify_decision_title
 from nauro_core.operations.decision_lookup import scan_decision_records
 from nauro_core.operations.propose_decision import _write_decision_direct
 from nauro_core.validation import check_content_length, normalize_title
@@ -52,7 +53,13 @@ def _active_decision_with_title(store: FilesystemStore, title: str) -> tuple[int
 
 
 def note(
-    text: str = typer.Argument(help="The note content. Ends with '?' to auto-detect as question."),
+    text: str = typer.Argument(
+        help=(
+            "The note content. Ends with '?' to auto-detect as question. "
+            "Decision titles with no letter or digit still save, with a warning "
+            "on stderr because the filename slug is empty."
+        )
+    ),
     project: str | None = typer.Option(
         None,
         "--project",
@@ -199,6 +206,12 @@ def note(
             filepath = store_path / DECISIONS_DIR / f"{decision_id}.md"
             typer.echo(f"Decision recorded in {project_name}:")
             typer.echo(f"  {filepath}")
+            if not slugify_decision_title(text):
+                typer.echo(
+                    "Warning: The title has no letter or digit, so the file is named "
+                    f"{filepath.name}.",
+                    err=True,
+                )
 
         # Refresh AGENTS.md so MCP-disconnected agents see the update without
         # requiring a separate `nauro sync`. The write above has already committed,
