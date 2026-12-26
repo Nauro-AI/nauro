@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -30,6 +31,10 @@ BUNDLED_SKILL_NAMES = (
 )
 
 PACKAGE_GUIDE = "packages/nauro/README.md"
+
+QA_GUIDE = "docs/qa-check.md"
+
+QA_DEVELOPMENT_ONLY = ("optional-look-up-a-decision", "verify-a-fix", "add-a-regression-test")
 
 QA_REQUEST = (
     "QA this branch against main. Find what could have broken, test it, and show me the evidence."
@@ -272,6 +277,97 @@ def test_readmes_keep_the_qa_check_within_what_it_does() -> None:
     assert ("runner", f"{REPOSITORY_URL}docs/qa-runner.md") in _links(checkout_only)
     assert ("report reader", f"{REPOSITORY_URL}docs/qa.md") in _links(checkout_only)
     assert "require a repository checkout" in checkout_only
+
+
+def _targets(markdown: str) -> list[str]:
+    return [target for _, target in _links(markdown)]
+
+
+def _bash_blocks(markdown: str) -> list[str]:
+    return [block.split("\n```", 1)[0] for block in markdown.split("```bash\n")[1:]]
+
+
+def test_qa_guide_separates_the_released_skill_from_main_before_any_command() -> None:
+    for entry in ("install-the-skill", "ask"):
+        choice, fence, _ = _section(QA_GUIDE, entry).partition("```")
+        assert fence, entry
+        choice = choice.partition("\n### ")[0]
+        assert "shipped with" in choice and "Nauro 1.24.0" in choice, entry
+        assert {*QA_DEVELOPMENT_ONLY, "development-main"} <= {
+            target.removeprefix("#") for target in _targets(choice)
+        }, entry
+
+
+def test_qa_guide_routes_select_the_version_they_name_only_after_a_clone() -> None:
+    sources = set()
+    for anchor, ref in (("nauro-1240", "nauro-v1.24.0"), ("development-main", "main")):
+        route = _section(QA_GUIDE, anchor)
+        (block,) = _bash_blocks(route)
+        clear, source, clone = block.splitlines()
+        assert clear == "unset NAURO", anchor
+        assert source.startswith('SOURCE="$PWD/') and source.endswith('"'), anchor
+        sources.add(source)
+        assert shlex.split(clone) == [
+            *("git", "clone", "--branch", ref, "https://github.com/Nauro-AI/nauro.git"),
+            *("$SOURCE", "&&", "NAURO=$SOURCE"),
+        ], anchor
+        assert '"$SOURCE" && NAURO="$SOURCE"' in clone, anchor
+        assert "#check-and-install-the-files" in _targets(route), anchor
+    assert len(sources) == 2
+
+
+def test_qa_guide_sends_the_newer_tasks_to_the_development_route() -> None:
+    for anchor in QA_DEVELOPMENT_ONLY:
+        lead, fence, _ = _section(QA_GUIDE, anchor).partition("```")
+        assert fence, anchor
+        assert "Nauro 1.24.0 does not have this step" in lead, anchor
+        assert "#development-main" in _targets(lead), anchor
+        assert "#install-the-skill" not in _targets(lead), anchor
+
+
+def test_qa_guide_compares_and_installs_only_from_a_selected_source() -> None:
+    blocks = _bash_blocks(_section(QA_GUIDE, "check-and-install-the-files"))
+    (compare,) = [block for block in blocks if "cmp " in block]
+    (install,) = [block for block in blocks if "mkdir " in block]
+    assert blocks.index(compare) < blocks.index(install)
+    for name in ("SKILL.md", "agents/openai.yaml"):
+        source = f'"$NAURO/skills/qa-check/{name}"'
+        assert f'cmp {source} "$QA_SKILL/{name}" &&' in compare, name
+        assert f"test -f {source} &&" in install.partition("mkdir ")[0], name
+    for block in (compare, install):
+        assert block.startswith('test -n "$NAURO" && test -n "$QA_SKILL" &&'), block
+        assert ";" not in block and "||" not in block, block
+        lines = block.splitlines()
+        assert all(line.endswith("&&") for line in lines[:-1]), block
+        assert lines[-1].lstrip().startswith("echo "), block
+    assert 'mkdir "$QA_SKILL" &&' in install
+
+
+def test_qa_guide_follows_the_active_profiles_the_installer_uses() -> None:
+    section = _section(QA_GUIDE, "check-and-install-the-files")
+    claude, codex = "${CLAUDE_CONFIG_DIR:-$HOME/.claude}", "${CODEX_HOME:-$HOME/.codex}"
+    (search,) = [block for block in _bash_blocks(section) if block.startswith("ls -d ")]
+    roots = (claude, "$HOME/.claude", "$HOME/.agents", codex, "$HOME/.codex", ".claude", ".agents")
+    assert shlex.split(search.replace("\\\n", ""))[2:] == [
+        f"{root}/skills/qa-check" for root in roots
+    ]
+
+    rows = [line.split("|")[1:4] for line in section.splitlines() if "`QA_SKILL=" in line]
+    assert {client.strip(): (user.strip(), project.strip()) for client, user, project in rows} == {
+        client: tuple(f'`QA_SKILL="{root}/skills/qa-check"`' for root in places)
+        for client, places in (
+            ("Claude Code", (claude, "$PWD/.claude")),
+            ("Codex", ("$HOME/.agents", "$PWD/.agents")),
+        )
+    }
+    assert section.index("ls -d ") < section.index("`QA_SKILL=") < section.index("cmp ")
+
+
+def test_qa_guide_links_resolve_to_its_own_headings() -> None:
+    anchors = [_anchor(text) for _, text in _headings(QA_GUIDE)]
+    for target in _targets(_read(QA_GUIDE)):
+        if target.startswith("#"):
+            assert target.removeprefix("#") in anchors, target
 
 
 def test_readmes_carry_tagline_support_line_and_fit_boundary() -> None:
