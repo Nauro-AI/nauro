@@ -53,7 +53,13 @@ def _active_decision_with_title(store: FilesystemStore, title: str) -> tuple[int
 
 
 def note(
-    text: str = typer.Argument(help="The note content. Ends with '?' to auto-detect as question."),
+    text: str = typer.Argument(
+        help=(
+            "The note content. Ends with '?' to auto-detect as question. "
+            "Decision titles with no letter or digit still save, with a warning "
+            "on stderr because the filename slug is empty."
+        )
+    ),
     project: str | None = typer.Option(
         None,
         "--project",
@@ -114,13 +120,6 @@ def note(
         typer.echo(
             f"Decision title exceeds maximum length of {MAX_TITLE_LENGTH} characters "
             f"(got {len(text)}); pass the reasoning via --rationale.",
-            err=True,
-        )
-        raise typer.Exit(1)
-
-    if not is_question and not slugify_decision_title(text):
-        typer.echo(
-            "Decision title must contain at least one letter or digit.",
             err=True,
         )
         raise typer.Exit(1)
@@ -207,6 +206,12 @@ def note(
             filepath = store_path / DECISIONS_DIR / f"{decision_id}.md"
             typer.echo(f"Decision recorded in {project_name}:")
             typer.echo(f"  {filepath}")
+            if not slugify_decision_title(text):
+                typer.echo(
+                    "Warning: The title has no letter or digit, so the file is named "
+                    f"{filepath.name}.",
+                    err=True,
+                )
 
         # Refresh AGENTS.md so MCP-disconnected agents see the update without
         # requiring a separate `nauro sync`. The write above has already committed,
