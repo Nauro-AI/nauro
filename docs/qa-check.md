@@ -252,7 +252,7 @@ One result covers one task. If it holds on both sides, that does not clear the b
 
 Once a fix for a reported regression is committed, a new session can check it. The agent repeats the original task and its controls on three commits: the base, where the task worked, the broken commit, and the fix. The skill from Nauro 1.24.0 does not have this step, so [install the copy from this repository](#install-the-skill).
 
-All three commits must be in your local checkout. Get the full ID of the fix with `git show-ref --verify --hash refs/heads/<branch>`, using the name of your local branch for `<branch>`. If the command fails, stop and find the right branch. Give the ID rather than the name, which can move or also belong to a tag. Then start a new session in the project and paste the whole earlier answer below your request. In Claude Code:
+All three commits must be in your local checkout. To get the full ID of the fix, list your local branches with `git --no-pager for-each-ref --format="%(objectname) %(refname)" refs/heads/`. Run it exactly as shown, then copy the ID from the row that ends in `refs/heads/` and the exact name of your branch. If the command fails or no row matches exactly, stop and find the right branch. Give the ID rather than the name, which can move or also belong to a tag. Then start a new session in the project and paste the whole earlier answer below your request. In Claude Code:
 
 ```
 /qa-check Verify whether commit <full commit ID of the fix> fixes the finding below. Use the base and broken commits from that answer. Show me the plan before anything runs.
