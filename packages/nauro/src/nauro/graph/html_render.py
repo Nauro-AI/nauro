@@ -25,6 +25,8 @@ from html import escape as _html_escape
 
 from nauro_core.decision_model import DECISION_TYPE_VALUES
 
+from nauro.setup.claude_bridge import _fence_marker
+
 # Category order for grouping and lane assignment, derived from the canonical
 # decision-type values so a newly added type gets its own group automatically
 # rather than falling silently into "other". Decisions with a null or
@@ -1706,11 +1708,58 @@ def _inline_md(escaped: str) -> str:
     return escaped.replace(marker, "*")
 
 
-def _render_body_markdown(body: str) -> str:
-    """Render a decision body's markdown into a small, safe HTML subset.
-    ATX headings, ordered and unordered lists, paragraphs and inline emphasis or code; the leading
-    ``# N — title`` H1 is dropped. Every fragment is escaped before any markup is added.
-    """
+def _left_margin_fence(line: str) -> tuple[str, int, bool] | None:
+    """Return the fence marker only when the fence starts at the left margin."""
+    marker = _fence_marker(line)
+    if marker is None or not line.startswith(marker[0]):
+        return None
+    return marker
+
+
+def _find_fence_close(lines: list[str], opener: int, marker: tuple[str, int, bool]) -> int | None:
+    """Find the closing line for a fence, or None when it is never closed."""
+    char, run, _ = marker
+    for index in range(opener + 1, len(lines)):
+        candidate = _fence_marker(lines[index])
+        if candidate is None or candidate[0] != char or candidate[1] < run:
+            continue
+        if candidate[2]:
+            return index
+        if _left_margin_fence(lines[index]) is not None:
+            return None
+    return None
+
+
+def _body_parts(body: str) -> list[tuple[bool, str]]:
+    """Split a decision body into text and closed left-margin fenced code parts."""
+    lines = body.split("\n")
+    parts: list[tuple[bool, str]] = []
+    text: list[str] = []
+    index = 0
+    while index < len(lines):
+        marker = _left_margin_fence(lines[index])
+        close = None if marker is None else _find_fence_close(lines, index, marker)
+        if close is None:
+            text.append(lines[index])
+            index += 1
+            continue
+        if text:
+            parts.append((False, "\n".join(text)))
+            text = []
+        parts.append((True, "\n".join(lines[index + 1 : close])))
+        index = close + 1
+    if text:
+        parts.append((False, "\n".join(text)))
+    return parts
+
+
+def _render_body_code(code: str) -> str:
+    """Render one fenced code block's content as escaped plain text."""
+    return f'<pre style="overflow-x:auto"><code>{_esc(code)}</code></pre>'
+
+
+def _render_body_text(body: str, *, skip_h1: bool) -> str:
+    """Render markdown text outside code blocks; optionally drop the leading H1."""
     parts: list[str] = []
     para: list[str] = []
     items: list[str] = []
@@ -1718,7 +1767,7 @@ def _render_body_markdown(body: str) -> str:
     # Indentation of the most recent list item's marker. A following line
     # indented further than this is a wrapped continuation of that item.
     item_indent = 0
-    skipped_h1 = False
+    skipped_h1 = not skip_h1
 
     def flush_para() -> None:
         if para:
@@ -1777,6 +1826,20 @@ def _render_body_markdown(body: str) -> str:
 
     flush_para()
     flush_list()
+    return "".join(parts)
+
+
+def _render_body_markdown(body: str) -> str:
+    """Render a decision body's markdown into a small, safe HTML subset.
+    Closed left-margin fenced code blocks become escaped pre blocks; the leading
+    ``# N — title`` H1 is dropped only in the text before the first code block.
+    """
+    parts: list[str] = []
+    for index, (is_code, text) in enumerate(_body_parts(body)):
+        if is_code:
+            parts.append(_render_body_code(text))
+        else:
+            parts.append(_render_body_text(text, skip_h1=index == 0))
     return "".join(parts)
 
 

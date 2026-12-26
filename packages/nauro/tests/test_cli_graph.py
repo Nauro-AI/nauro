@@ -1910,3 +1910,119 @@ def test_json_format_is_byte_identical_across_runs(tmp_path, monkeypatch):
     assert first.exit_code == 0
     assert second.exit_code == 0
     assert first.stdout == second.stdout
+
+
+# ── Fenced code blocks in decision bodies ──
+
+
+def test_body_fenced_code_block_renders_as_pre():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "Run:\n\n```bash\n# Stop the server first\nmake clean\nmake build\n```"
+    assert _render_body_markdown(body) == (
+        "<p>Run:</p>"
+        '<pre style="overflow-x:auto"><code># Stop the server first\n'
+        "make clean\nmake build</code></pre>"
+    )
+
+
+def test_body_fenced_code_preserves_markdown_characters_and_escapes_html():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = (
+        "```text\n"
+        "line one\n"
+        "\n"
+        "    indented\n"
+        "# heading stays code\n"
+        "- bullet stays code\n"
+        "1. ordered stays code\n"
+        "**bold** `code`\n"
+        "<tag> & more\n"
+        "```"
+    )
+    assert _render_body_markdown(body) == (
+        '<pre style="overflow-x:auto"><code>line one\n'
+        "\n"
+        "    indented\n"
+        "# heading stays code\n"
+        "- bullet stays code\n"
+        "1. ordered stays code\n"
+        "**bold** `code`\n"
+        "&lt;tag&gt; &amp; more</code></pre>"
+    )
+
+
+def test_body_fenced_code_accepts_backticks_and_tildes():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "```bash\necho hi\n```\n\n~~~sh\necho bye\n~~~"
+    assert _render_body_markdown(body) == (
+        '<pre style="overflow-x:auto"><code>echo hi</code></pre>'
+        '<pre style="overflow-x:auto"><code>echo bye</code></pre>'
+    )
+
+
+def test_body_four_backtick_fence_keeps_three_backtick_line_as_code():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "````markdown\n```bash\nmake\n```\n````"
+    assert _render_body_markdown(body) == (
+        '<pre style="overflow-x:auto"><code>```bash\nmake\n```</code></pre>'
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "Run:\n\n```bash\nmake clean\nmake build",
+            "<p>Run:</p><p>```bash make clean make build</p>",
+        ),
+        (
+            "Run:\n\n  ```bash\n  make clean\n  ```",
+            "<p>Run:</p><p>``<code>bash make clean </code>``</p>",
+        ),
+        ("~~~keep this~~~", "<p>~~~keep this~~~</p>"),
+        (
+            "1. Step\n\n   ```bash\n   make\n   ```",
+            "<ol><li>Step</li></ol><p>``<code>bash make </code>``</p>",
+        ),
+    ],
+)
+def test_body_loose_fences_keep_previous_rendering(body, expected):
+    from nauro.graph.html_render import _render_body_markdown
+
+    assert _render_body_markdown(body) == expected
+
+
+def test_body_unclosed_fence_does_not_hide_later_closed_block():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "# Title\n\nIntro\n\n```bash\n# comment\necho one\n\nNotes\n\n```bash\necho two\n```"
+    assert _render_body_markdown(body) == (
+        "<p>Intro</p>"
+        "<p>```bash</p>"
+        '<h4 class="body-h1">comment</h4>'
+        "<p>echo one</p>"
+        "<p>Notes</p>"
+        '<pre style="overflow-x:auto"><code>echo two</code></pre>'
+    )
+
+
+def test_body_heading_after_code_block_is_rendered():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "# Title\n\n```bash\nmake\n```\n\n# Later heading"
+    assert _render_body_markdown(body) == (
+        '<pre style="overflow-x:auto"><code>make</code></pre><h4 class="body-h1">Later heading</h4>'
+    )
+
+
+def test_body_without_left_margin_code_block_is_unchanged():
+    from nauro.graph.html_render import _render_body_markdown
+
+    body = "# Title\n\nIntro **bold**.\n\n- one\n- two"
+    assert _render_body_markdown(body) == (
+        "<p>Intro <strong>bold</strong>.</p><ul><li>one</li><li>two</li></ul>"
+    )
