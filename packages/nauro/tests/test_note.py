@@ -614,9 +614,7 @@ def test_note_records_a_question_whose_text_matches_a_decision_title(tmp_path: P
 
 
 @pytest.mark.parametrize("title", ["!!!", "🎉", "---"])
-def test_note_warns_on_decision_title_without_word_chars(
-    tmp_path: Path, monkeypatch, title: str
-):
+def test_note_warns_on_decision_title_without_word_chars(tmp_path: Path, monkeypatch, title: str):
     """A decision title whose slug is empty still saves, with a warning on stderr."""
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -629,10 +627,9 @@ def test_note_warns_on_decision_title_without_word_chars(
     assert result.exit_code == 0, result.output
     saved = store / "decisions" / "002-.md"
     assert saved.exists()
-    assert title in saved.read_text(encoding="utf-8")
+    assert f"# 002 — {title}" in saved.read_text(encoding="utf-8").splitlines()
     assert (
-        "Warning: The title has no letter or digit, so the file is named 002-.md."
-        in result.stderr
+        "Warning: The title has no letter or digit, so the file is named 002-.md." in result.stderr
     )
 
 

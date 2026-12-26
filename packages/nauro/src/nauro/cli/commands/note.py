@@ -56,8 +56,8 @@ def note(
     text: str = typer.Argument(
         help=(
             "The note content. Ends with '?' to auto-detect as question. "
-            "Decision titles with no letter or digit still save, with a warning "
-            "on stderr because the filename slug is empty."
+            "A decision title without a letter or digit is still saved, "
+            "with a warning that the file name has only the number."
         )
     ),
     project: str | None = typer.Option(
