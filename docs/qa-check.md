@@ -252,7 +252,7 @@ One result covers one task. If it holds on both sides, that does not clear the b
 
 Once a fix for a reported regression is committed, a new session can check it. The agent repeats the original task and its controls on three commits: the base, where the task worked, the broken commit, and the fix. The skill from Nauro 1.24.0 does not have this step, so [install the copy from this repository](#install-the-skill).
 
-All three commits must be in your local checkout. Get the full ID of the fix with `git rev-parse <branch>`. Give that ID rather than a branch name, which can move. Then start a new session in the project and paste the whole earlier answer below your request. In Claude Code:
+All three commits must be in your local checkout. Get the full ID of the fix with `git show-ref --verify --hash refs/heads/<branch>`, using the name of your local branch for `<branch>`. If the command fails, stop and find the right branch. Give the ID rather than the name, which can move or also belong to a tag. Then start a new session in the project and paste the whole earlier answer below your request. In Claude Code:
 
 ```
 /qa-check Verify whether commit <full commit ID of the fix> fixes the finding below. Use the base and broken commits from that answer. Show me the plan before anything runs.
@@ -268,7 +268,7 @@ $qa-check Verify whether commit <full commit ID of the fix> fixes the finding be
 <the whole earlier answer>
 ```
 
-The earlier answer is evidence, not permission. You get a new plan and [approve it](#approve-the-plan) as before, but now you say whether you trust all three commits. Check that the original input and controls are all there. The plan may add an input that a fix made only for the original example would fail. If you turn down a needed control or that input, the result can only be inconclusive.
+The earlier answer is evidence, not permission. You get a new plan and [approve it](#approve-the-plan) as before, but now you say whether you trust all three commits. Check that the original input and controls are all there. The plan may add an input that a fix made only for the original example would fail. If you turn down the original input, a needed control or the added input on any of the three commits, the result can only be inconclusive.
 
 Suppose the fix for the invented `tally` example only adds a special case for three-letter words: `length > min_length || length == 3`. The original input passes, but the added one does not:
 
@@ -289,9 +289,9 @@ Next      Compare with min_length itself, then verify the new commit.
 
 This is only the core of the answer. The full one also shows the commits, how they were identified, and every command and file. A fix that restores `>=` would print 3 in the last row, and the finding would be resolved for these four runs.
 
-- **Resolved** means that the original failure came back on the broken commit and the fix met the requirement in every planned run. It covers those runs only, not the rest of the fix.
+- **Resolved** means that the original failure came back on the broken commit and the fix met the requirement for the original input, every needed control and any added input. It covers those runs only, not the rest of the fix.
 - **Unresolved** means that the fix still breaks the same requirement.
-- **Inconclusive** means that the evidence is not enough either way. For example, the original failure did not come back, a different one appeared, the requirement changed, a commit or input is missing, or a needed step was refused. The answer still lists any miss it did verify.
+- **Inconclusive** means that the evidence is not enough either way. For example, the broken commit did not show the original failure or showed only a different one, the requirement changed, a commit or input is missing, or a needed step was refused. The answer still lists any miss it did verify.
 
 ## Optional: compare exact output with the runner
 
