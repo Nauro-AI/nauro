@@ -40,6 +40,14 @@ def test_empty_store_returns_no_decisions_assessment() -> None:
     assert result.error is None
 
 
+def test_decision_without_searchable_words_returns_no_matches() -> None:
+    store = _store_with(_seed_decision(1, "C++", "C++"))
+    result = check_decision(store, "Which database do we use?")
+    assert result.related_decisions == []
+    assert result.assessment == NO_RELATED_DECISIONS
+    assert result.error is None
+
+
 def test_unrelated_proposal_returns_no_related_decisions() -> None:
     """A proposal sharing no salient tokens with any decision falls into the
     'no related decisions' branch, distinct from the empty-store branch."""
