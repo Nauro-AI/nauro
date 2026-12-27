@@ -512,18 +512,24 @@ def _has_bold_label(line: str) -> bool:
 
 
 def _extract_status_line(body: str) -> str:
-    """Read a ``Status:`` line among the list items and bold labels below the title."""
-    for line in _lines_below_title(body):
-        text = line.replace("**", "")
-        if text.startswith(("* ", "- ")):
-            text = text[2:].lstrip()
-        if text.lower().startswith("status:"):
-            value = text[len("status:") :].strip()
-            if value:
-                return value
-        elif line.strip() and not (_has_bold_label(line) or line.lstrip().startswith(("* ", "- "))):
+    """Read a ``Status:`` line among the list items and bold labels below the title.
+    A plain bullet wins; an unmarked line counts only directly below the title."""
+    status = ""
+    for index, line in enumerate(filter(str.strip, _lines_below_title(body))):
+        if "|" in line or line.rfind("<!--") > line.rfind("-->"):
             break
-    return ""
+        is_bullet = line.startswith(("* ", "- "))
+        item = line[2:].lstrip() if is_bullet else line
+        is_bold = item.startswith("**")
+        text = item.replace("**", "")
+        if text.lower().startswith("status:") and (is_bullet or is_bold or index == 0):
+            value = text[len("status:") :].strip()
+            if value and is_bullet and not is_bold:
+                return value
+            status = status or value
+        elif not (_has_bold_label(line) or line.lstrip().startswith(("* ", "- "))):
+            break
+    return status
 
 
 def _extract_adr_status(content: str) -> str:

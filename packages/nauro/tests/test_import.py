@@ -2308,6 +2308,9 @@ def test_import_cli_skips_status_lines_below_the_title(tmp_path: Path, monkeypat
         ("**Date**: 2024-01-10\n\n**Status**: Rejected", "rejected"),
         ("- Deciders:\n  - Ana\n- **Status:** Rejected", "rejected"),
         ("- Status:\n- **Status:** Rejected", "rejected"),
+        ("**Date:** 2024-01-10 <!-- day -->\n**Status:** Rejected", "rejected"),
+        ("**Status:** Rejected <!-- or accepted -->", "rejected"),
+        ("**Status:** Accepted\n- Status: Rejected", "rejected"),
     ],
 )
 def test_import_skips_status_line_below_the_title(
@@ -2343,6 +2346,11 @@ def test_import_skips_status_line_below_the_title(
         "---\nstatus: accepted\n---\n\n# T\n\n**Status:** Rejected\n",
         "# T\n\n- Status: Accepted\n\n**Status:** Rejected\n",
         "# T\n\n- **Status:** Rejected\n- Status: Accepted\n",
+        "# T\n\n**Status:** Rejected\n- Status: Accepted\n",
+        "# T\n\n**Date:** 2025-10-02 <!--\n**Status:** Rejected\n-->\n**Status:** Accepted\n",
+        "# T\n\n**Status:** Rejected | **Status:** Accepted\n--- | ---\nMySQL | PostgreSQL\n",
+        "# T\n\n**Example:** The old gateway returned this header:\n\nStatus: Rejected\n",
+        "# T\n\n**Status:** Rejected | Accepted\n",
     ],
 )
 def test_import_keeps_adr_when_status_text_does_not_decide(
