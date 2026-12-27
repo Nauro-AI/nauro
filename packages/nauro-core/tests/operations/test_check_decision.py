@@ -127,13 +127,55 @@ def test_assessment_multi_match_directs_to_each() -> None:
     result = check_decision(store, "Pick a session cache implementation")
     assert result.error is None
     assert len(result.related_decisions) >= 2
-    assert "Found" in result.assessment
+    assert result.assessment.startswith(f"{len(result.related_decisions)} matches. Top match: ")
     assert LEXICAL_RANK_CAVEAT in result.assessment
     assert "Triage headers are inline." in result.assessment
     assert (
         "Call get_decision (mode=full) on each decision you reason about before proposing."
         in result.assessment
     )
+
+
+def test_assessment_single_match_keeps_top_match_opening() -> None:
+    """With one hit, assessment stays unchanged and begins with 'Top match:'."""
+    hit = RelatedDecision(
+        id="decision-007",
+        title="Adopt Redis",
+        score=8.5,
+        status="active",
+        date="2026-04-16",
+        rationale_preview="Use Redis for session cache.",
+    )
+    assessment = _assessment([hit])
+    assert assessment.startswith('Top match: D007 "Adopt Redis"')
+    assert not assessment.startswith("1 match.")
+    assert "related decision" not in assessment
+
+
+def test_assessment_multi_match_starts_with_match_count() -> None:
+    """With two or more hits, assessment begins with '<N> matches.' and keeps the rest."""
+    hits = [
+        RelatedDecision(
+            id="decision-007",
+            title="Adopt Redis",
+            score=8.5,
+            status="active",
+            date="2026-04-16",
+            rationale_preview="Use Redis for session cache.",
+        ),
+        RelatedDecision(
+            id="decision-008",
+            title="Adopt Memcached",
+            score=7.2,
+            status="active",
+            date="2026-04-15",
+            rationale_preview="Use Memcached for legacy cache.",
+        ),
+    ]
+    assessment = _assessment(hits)
+    assert assessment.startswith('2 matches. Top match: D007 "Adopt Redis"')
+    assert "Found" not in assessment
+    assert "related decisions" not in assessment
 
 
 def test_superseded_decisions_are_excluded_from_hits() -> None:

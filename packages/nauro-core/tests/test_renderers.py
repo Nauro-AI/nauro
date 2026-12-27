@@ -123,7 +123,7 @@ class TestRenderCheckDecision:
                 },
             ],
             "assessment": (
-                "Found 3 related decisions. "
+                "3 matches. "
                 'Top match: D145 "Adopt 1-hour prompt cache tier for planner" '
                 "(status active, decided 2026-05-10, BM25 19.1). "
                 "Triage headers are inline. Call get_decision (mode=full) on "
@@ -175,7 +175,7 @@ class TestRenderCheckDecision:
                 },
             ],
             "assessment": (
-                "Found 2 related decisions. "
+                "2 matches. "
                 'Top match: D145 "Adopt 1-hour prompt cache tier for planner" '
                 "(status active, decided 2026-05-10, BM25 19.1). "
                 "Triage headers are inline. Call get_decision (mode=full) on "
@@ -186,9 +186,59 @@ class TestRenderCheckDecision:
         # The call-to-action lead appears before the first hit row.
         assert text.index("Call get_decision") < text.index("- D145")
         # The count also leads, above the list.
-        assert text.index("2 related decisions") < text.index("- D145")
+        assert text.index("2 matches.") < text.index("- D145")
         # The lexical-rank caveat now reaches the rendered surface.
         assert LEXICAL_RANK_CAVEAT in text
+
+    def test_lead_counts_matches_for_single_and_multiple_results(self):
+        single = {
+            "store": "remote",
+            "related_decisions": [
+                {
+                    "id": "decision-010",
+                    "title": "Store calendar times in UTC",
+                    "score": 9.0,
+                    "status": "active",
+                    "date": "2026-05-10",
+                    "rationale_preview": "Offices span time zones.",
+                },
+            ],
+            "assessment": (
+                'Top match: D010 "Store calendar times in UTC" '
+                "(status active, decided 2026-05-10, BM25 9.0). "
+                f"{LEXICAL_RANK_CAVEAT} "
+                "Its triage header is inline. Call get_decision(10) (mode=full) before proposing."
+            ),
+        }
+        single_text = render_check_decision(single)
+        assert single_text.startswith("1 match. Call get_decision(10)")
+        assert "related decision" not in single_text
+
+        multiple = {
+            "store": "remote",
+            "related_decisions": [
+                single["related_decisions"][0],
+                {
+                    "id": "decision-011",
+                    "title": "Run billing jobs nightly",
+                    "score": 6.5,
+                    "status": "active",
+                    "date": "2026-05-09",
+                    "rationale_preview": "Events arrive once a day.",
+                },
+            ],
+            "assessment": (
+                "2 matches. "
+                'Top match: D010 "Store calendar times in UTC" '
+                "(status active, decided 2026-05-10, BM25 9.0). "
+                f"{LEXICAL_RANK_CAVEAT} "
+                "Triage headers are inline. Call get_decision (mode=full) on each "
+                "decision you reason about before proposing."
+            ),
+        }
+        multi_text = render_check_decision(multiple)
+        assert multi_text.startswith("2 matches. Call get_decision (mode=full)")
+        assert "related decisions" not in multi_text
 
     def test_long_title_renders_untruncated(self):
         """check_decision hits are header-equivalent: the title renders in
@@ -263,7 +313,7 @@ class TestRenderCheckDecision:
         from nauro_core.renderers import _extract_call_to_action
 
         assessment = (
-            "Found 2 related decisions. "
+            "2 matches. "
             'Top match: D010 "First" (status active, decided 2026-05-10, BM25 9.0). '
             f"{LEXICAL_RANK_CAVEAT} "
             "Triage headers are inline. Call get_decision (mode=full) on each "

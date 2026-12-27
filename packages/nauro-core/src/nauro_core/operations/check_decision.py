@@ -117,7 +117,7 @@ def _assessment(related: list[RelatedDecision]) -> str:
             f" Call {target} (mode=full) before proposing."
         )
     return (
-        f"Found {len(related)} related decisions. {top_line} {LEXICAL_RANK_CAVEAT}"
+        f"{len(related)} matches. {top_line} {LEXICAL_RANK_CAVEAT}"
         " Triage headers are inline. Call get_decision (mode=full) on each"
         " decision you reason about before proposing."
     )
