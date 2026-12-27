@@ -1656,9 +1656,21 @@ def test_help_says_what_the_opt_in_adds_and_what_force_never_does(command):
     def unwrapped(text: str) -> str:
         return "".join(strip_ansi(text).replace("\u2502", "").split())
 
-    shown = unwrapped(runner.invoke(app, [*command, "--help"]).output)
+    result = runner.invoke(app, [*command, "--help"])
+    assert result.exit_code == 0, result.output
+    shown = unwrapped(result.output)
+    skills_help = unwrapped(WITH_SKILLS_OPTION.help)
 
-    assert unwrapped(WITH_SKILLS_OPTION.help) in shown
+    assert skills_help in shown
     assert unwrapped(FORCE_OVERWRITE_OPTION.help) in shown
-    assert "plus the standalone qa-check skill for Claude Code and Codex" in WITH_SKILLS_OPTION.help
+    for sentence in (
+        "For Claude Code and Codex, this can install the standalone qa-check skill when no copy "
+        "is found and refresh unmodified copies installed by Nauro.",
+        "Manual and edited copies stay untouched, even with --force-overwrite.",
+    ):
+        assert unwrapped(sentence) in skills_help
+        assert unwrapped(sentence) in shown
+    outdated = unwrapped("where no copy of it exists yet")
+    assert outdated not in skills_help
+    assert outdated not in shown
     assert "Never applies to qa-check" in FORCE_OVERWRITE_OPTION.help
