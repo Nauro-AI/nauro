@@ -73,8 +73,8 @@ _INDEX_BY_STOPWORDS: dict[str | tuple[str, ...], tuple[tuple[str, ...], Any]] = 
 
 
 def _indexed(corpus: list[str], stopwords: str | list[str]) -> Any:
-    """Return a bm25s retriever over ``corpus``, reusing the last one built for
-    ``stopwords`` when the corpus text is unchanged.
+    """Return None for an empty vocabulary, otherwise reuse the last retriever
+    for ``stopwords`` when the corpus text is unchanged.
     """
     key = stopwords if isinstance(stopwords, str) else tuple(stopwords)
     text = tuple(corpus)
@@ -87,6 +87,8 @@ def _indexed(corpus: list[str], stopwords: str | list[str]) -> Any:
     # show_progress=False: bm25s defaults to True; the tqdm output is invisible
     # in MCP server stderr but pollutes the `nauro check-decision` CLI surface.
     tokens = bm25s.tokenize(corpus, stopwords=stopwords, stemmer=_stemmer(), show_progress=False)
+    if not tokens.vocab:
+        return None
     retriever = bm25s.BM25()
     retriever.index(tokens, show_progress=False)
     _INDEX_BY_STOPWORDS[key] = (text, retriever)
@@ -108,6 +110,8 @@ def bm25_search(
     import bm25s
 
     retriever = _indexed([_index_text(d) for d in decisions], "en")
+    if retriever is None:
+        return []
 
     # Clamp k into [0, N]: bm25s/numpy argpartition raises ValueError on a
     # negative k, which a negative limit would otherwise pass straight through.
@@ -161,6 +165,8 @@ def bm25_retrieve(
     import bm25s
 
     retriever = _indexed([_index_text(d) for d in active], stopwords)
+    if retriever is None:
+        return []
 
     k = min(top_k, len(active))
     query_tokens = bm25s.tokenize(

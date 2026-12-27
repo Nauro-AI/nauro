@@ -2,6 +2,7 @@
 
 from datetime import date
 
+import pytest
 from conftest import make_decision
 from nauro_core.decision_model import (
     Decision,
@@ -54,6 +55,15 @@ DECISIONS = [
         ],
     ),
 ]
+
+
+@pytest.mark.parametrize("search", [bm25_retrieve, bm25_search])
+def test_empty_vocabulary_then_searchable_decision(search):
+    decisions = [make_decision(1, "C++", "C++")]
+    assert search(decisions, "database") == []
+
+    decisions.append(make_decision(2, "Adopt PostgreSQL", "We need a transactional database"))
+    assert [match["title"] for match in search(decisions, "database")] == ["Adopt PostgreSQL"]
 
 
 class TestBm25Search:
