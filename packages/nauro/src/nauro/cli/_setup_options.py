@@ -38,9 +38,10 @@ WITH_SKILLS_OPTION = typer.Option(
     help=(
         "Install Nauro's bundled opt-in skills "
         "(nauro-ship-task, nauro-context, nauro-loop, nauro-interview) alongside the "
-        "always-installed nauro-adopt skill, plus the standalone qa-check skill for "
-        "Claude Code and Codex where no copy of it exists yet. Independent of "
-        "--with-subagents."
+        "always-installed nauro-adopt skill. For Claude Code and Codex, this can "
+        "install the standalone qa-check skill when no copy is found and refresh "
+        "unmodified copies installed by Nauro. Manual and edited copies stay "
+        "untouched, even with --force-overwrite. Independent of --with-subagents."
     ),
 )
 
