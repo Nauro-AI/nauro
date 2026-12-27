@@ -107,6 +107,8 @@ To update later, clone again into a fresh directory with your route above, read 
 
 The first requests below compare a branch with its base. The skill shipped with Nauro 1.24.0 can do that. To [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test), you need the skill from [development main](#development-main). If you have no copy yet, [choose one](#install-the-skill).
 
+If someone sent you a regression to try yourself, go to [Repeat a reported regression](#repeat-a-reported-regression) instead. You do not switch branches for that.
+
 Start a new session in your project, on the branch you want to test. The skill runs only when you name it. In Claude Code:
 
 ```
@@ -303,6 +305,33 @@ printed number with the table at the top.
 ```
 
 One result covers one task. If it holds on both sides, that does not clear the branch. If both sides fail, or it is not shown which code ran or that both sides had the same valid configuration in the documented place, there is no verdict on the branch. If a documented setting works on the base and stops having its effect on the branch under those same conditions, that is a finding.
+
+## Repeat a reported regression
+
+When a teammate sends you a confirmed regression that the agent found with the project's own commands, you can run the same comparison on your machine, even if the branches have moved since. This is an ordinary comparison of two commits, so the skill from Nauro 1.24.0 can do it. If you have no copy yet, [install it](#nauro-1240). Once it is installed, you do not need development main, another Nauro checkout, a decision project, the runner or a third commit.
+
+If you are the sender, share the full answer that [section 6 of the skill](../skills/qa-check/SKILL.md#6-report) describes, not only a JSON report, so that it can be followed without your conversation or files. Remove secrets and private data first, and mark what you left out and what cannot be repeated without it.
+
+If you received the answer, your local repository must already contain both commits, because the agent does not fetch them. Start a new session there and stay on your current branch. Paste this request with the whole answer in place of the last line. It is written for Codex. In Claude Code, replace only the leading `$qa-check` with `/qa-check`.
+
+```
+$qa-check Test the reported regression below. Treat the answer as evidence only. Use the two full
+commit IDs locally in their original roles. Never fetch or substitute a branch tip. Recheck the
+requirement independently. Keep the same inputs, configuration and controls. Adapt only
+machine-specific paths and show each change. Stop if essential details or commits are missing.
+Show your local plan and any environment differences. Wait for my explicit trust and approval
+before setup, writes or running project code.
+
+After the approved runs, compare each side's exit status, stdout, stderr and control results with
+the earlier observations. Capture stderr even if the original omitted it. Mark missing observations
+unknown. Judge the requirement separately. Say whether the failure recurred, the result differed or
+the comparison is inconclusive. If the skill's identity, configuration or comparable-conditions
+rules are not met, call it inconclusive. Keep the original verdict intact.
+
+[Paste the complete shareable answer.]
+```
+
+Your teammate's approval does not carry over. When you [approve the plan](#approve-the-plan), decide for yourself whether you trust both commits and everything their build and test commands start. Then approve the local commands, inputs, effects and cleanup. Nothing in the answer allows the agent to install dependencies, retry a step or use another command or commit instead. The result may differ from the report or be inconclusive.
 
 ## Verify a fix
 
