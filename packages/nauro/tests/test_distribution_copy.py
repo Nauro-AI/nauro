@@ -287,10 +287,16 @@ def _bash_blocks(markdown: str) -> list[str]:
     return [block.split("\n```", 1)[0] for block in markdown.split("```bash\n")[1:]]
 
 
+def _introduction(anchor: str) -> str:
+    """Return what a guide section says before its first code fence or subsection."""
+    lead, fence, _ = _section(QA_GUIDE, anchor).partition("```")
+    assert fence, anchor
+    return lead.partition("\n### ")[0]
+
+
 def test_qa_guide_links_every_task_and_the_install_before_any_request() -> None:
-    lead, fence, _ = _section(QA_GUIDE, "ask").partition("```")
-    assert fence
-    assert {f"#{anchor}" for anchor in (*QA_TASKS, "install-the-skill")} <= set(_targets(lead))
+    targets = _targets(_introduction("ask"))
+    assert {f"#{anchor}" for anchor in (*QA_TASKS, "install-the-skill")} <= set(targets)
 
 
 def test_qa_guide_has_one_route_that_clones_the_release_tag() -> None:
@@ -312,15 +318,19 @@ def test_qa_guide_has_one_route_that_clones_the_release_tag() -> None:
 
 
 def test_qa_guide_says_how_to_replace_a_copy_without_the_newer_tasks() -> None:
-    lead = _section(QA_GUIDE, "install-the-skill").partition("\n### ")[0]
+    lead = _introduction("install-the-skill")
     (older,) = [line for line in lead.splitlines() if "Nauro 1.24.0 does not have" in line]
     assert _targets(older) == [f"#{anchor}" for anchor in QA_TASKS]
     (managed,) = [line for line in lead.splitlines() if "If Nauro installed it" in line]
     assert "`nauro setup all --with-skills` from the repository of a Nauro project" in managed
+    upgrade = managed.partition("`nauro setup all")[0]
+    assert "upgrade `nauro`" in upgrade
+    assert _targets(upgrade) == [f"../{PACKAGE_GUIDE}#test-a-branch-with-qa-check"]
+    assert "uv tool upgrade nauro" in _section(PACKAGE_GUIDE, "test-a-branch-with-qa-check")
+    (manual,) = [line for line in lead.splitlines() if "edited it or copied it by hand" in line]
+    assert "move the old folder away and copy" in manual
     for anchor in QA_TASKS:
-        task, fence, _ = _section(QA_GUIDE, anchor).partition("```")
-        assert fence, anchor
-        assert "#install-the-skill" in _targets(task), anchor
+        assert "#install-the-skill" in _targets(_introduction(anchor)), anchor
 
 
 def test_qa_guide_compares_and_installs_only_from_a_selected_source() -> None:
