@@ -324,7 +324,8 @@ def test_qa_guide_says_how_to_replace_a_copy_without_the_newer_tasks() -> None:
     (managed,) = [line for line in lead.splitlines() if "If Nauro installed it" in line]
     assert "`nauro setup all --with-skills` from the repository of a Nauro project" in managed
     upgrade = managed.partition("`nauro setup all")[0]
-    assert "upgrade `nauro`" in upgrade
+    assert "upgrade `nauro`" in upgrade and "to 1.25.0 or newer" in upgrade
+    assert "The command fails outside one" in managed
     assert _targets(upgrade) == [f"../{PACKAGE_GUIDE}#test-a-branch-with-qa-check"]
     assert "uv tool upgrade nauro" in _section(PACKAGE_GUIDE, "test-a-branch-with-qa-check")
     (manual,) = [line for line in lead.splitlines() if "edited it or copied it by hand" in line]

@@ -18,7 +18,7 @@ These steps install the skill shipped with Nauro 1.25.0. They need neither a Nau
 
 The skill from Nauro 1.24.0 does not have the steps to [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test). If you need one of them, replace your copy:
 
-- **If Nauro installed it and you have not changed it:** [upgrade `nauro`](../packages/nauro/README.md#test-a-branch-with-qa-check), then run `nauro setup all --with-skills` from the repository of a Nauro project. The command fails outside one.
+- **If Nauro installed it and you have not changed it:** [upgrade `nauro`](../packages/nauro/README.md#test-a-branch-with-qa-check) to 1.25.0 or newer, then run `nauro setup all --with-skills` from the repository of a Nauro project. The command fails outside one.
 - **If you edited it or copied it by hand:** follow the steps below. You clone the new version, move the old folder away and copy.
 
 ### Nauro 1.25.0
