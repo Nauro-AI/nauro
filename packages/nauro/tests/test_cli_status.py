@@ -138,6 +138,10 @@ def test_status_reports_stale_cursor_rule(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert "Skills        BROKEN - Claude 5/6; Cursor 4/5; Codex 5/6" in result.output
+    assert (
+        "\n    qa-check files    Claude Code: not found in checked locations | "
+        "Codex: not found in checked locations\n  Workflow " in result.output
+    )
 
 
 def test_status_reports_stale_cursor_agent(tmp_path, monkeypatch):
@@ -222,7 +226,8 @@ def test_status_partial_optin_skills_prompt_completion(tmp_path, monkeypatch):
     assert result.exit_code == 0
     assert (
         "Skills        partial (Claude 5/6; Cursor 1/5; Codex 1/6) - "
-        "run 'nauro setup all --with-skills'" in result.output
+        "run 'nauro setup all --with-skills'\n"
+        "    qa-check files    Claude Code: not found in checked locations\n" in result.output
     )
 
 

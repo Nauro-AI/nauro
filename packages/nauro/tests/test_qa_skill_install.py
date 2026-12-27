@@ -21,8 +21,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from nauro.agents import AGENT_NAMES
 from nauro.cli._setup_options import FORCE_OVERWRITE_OPTION, WITH_SKILLS_OPTION
-from nauro.cli.integrations import _qa_check
+from nauro.cli.integrations import _qa_check, skills
 from nauro.cli.integrations._qa_check import QaClient, QaFindingKind, QaPlace
 from nauro.cli.integrations.skills import OPT_IN_SKILL_NAMES
 from nauro.cli.main import app
@@ -105,6 +106,7 @@ LEFT_ALONE = (
     "run 'nauro setup all --with-skills'; it will explain which qa-check copies it leaves unchanged"
 )
 STAYS = "stays until you move it out of the skills folder."
+COMPLETE = "run 'nauro setup all --with-skills'"
 
 
 def run(*args: str):
@@ -113,6 +115,17 @@ def run(*args: str):
 
 def qa_lines(result) -> list[str]:
     return [line for line in result.output.splitlines() if "qa-check" in line]
+
+
+def skills_rows(status) -> list[str]:
+    """The Skills row and every line below it, up to the Workflow row."""
+    assert status.exit_code == 0, status.output
+    lines = status.stdout.splitlines()
+    labels = [line[:16] for line in lines]
+    start, end = labels.index("  Skills        "), labels.index("  Workflow      ")
+    assert labels[start - 1] == "  Codex hooks   "
+    assert labels[end + 1] == "  AGENTS.md     "
+    return lines[start:end]
 
 
 def qa_tree(root: Path) -> dict[str, object]:
@@ -409,8 +422,12 @@ def test_a_copy_nauro_cannot_vouch_for_is_never_changed(change, tmp_path, repo, 
     status = run("status", "--no-probe").output
     if change in COMPLETE_SKILLS:
         assert "  Skills        active (Claude 6/6; Codex 6/6)" in status
+        assert "qa-check files" not in status
     else:
-        assert f"  Skills        partial (Claude 5/6; Codex 5/6) - {LEFT_ALONE}" in status
+        assert (
+            f"  Skills        partial (Claude 5/6; Codex 5/6) - {LEFT_ALONE}\n"
+            "    qa-check files    Claude Code: not confirmed | Codex: not confirmed\n"
+        ) in status
 
     removed = run(*REMOVE)
 
@@ -446,7 +463,10 @@ def test_an_unmodified_older_nauro_install_is_refreshed_and_removed(tmp_path, re
         write_recorded(folder, OLDER, OLDER)
     status = run("status", "--no-probe").output
     assert "  Skills        BROKEN - " in status
-    assert "differ from this release; run 'nauro setup all --with-skills'" in status
+    assert (
+        "differ from this release; run 'nauro setup all --with-skills'\n"
+        "    qa-check files    Claude Code: managed copy differs | Codex: managed copy differs\n"
+    ) in status
 
     result = run(*INSTALL)
 
@@ -508,7 +528,10 @@ def test_an_existing_copy_blocks_a_second_one_for_that_client(
     assert set(payload) == {"core", "opt_in", "legacy_codex_copies", "unreadable"}
     counts = ["Claude 6/6; Codex 6/6", "Claude 5/6; Codex 6/6", "Claude 6/6; Codex 5/6"]
     row = f"  Skills        partial ({counts[1 + blocked]}) - {LEFT_ALONE}"
-    assert row in run("status", "--no-probe").output
+    findings = ["match this package", "match this package"]
+    findings[blocked] = "not confirmed"
+    detail = f"    qa-check files    Claude Code: {findings[0]} | Codex: {findings[1]}"
+    assert skills_rows(run("status", "--no-probe")) == [row, detail]
 
     assert run(*REMOVE).exit_code == 0
     assert qa_tree(tmp_path) == before
@@ -526,13 +549,15 @@ def test_status_counts_what_each_repository_of_the_project_finds(tmp_path, monke
 
     assert run(*INSTALL).exit_code == 0
 
-    one_of_two = run("status", "--no-probe").output
-    assert f"  Skills        partial (Claude 5/6; Codex 6/6) - {LEFT_ALONE}" in one_of_two
+    claude_unconfirmed = [
+        f"  Skills        partial (Claude 5/6; Codex 6/6) - {LEFT_ALONE}",
+        "    qa-check files    Claude Code: not confirmed | Codex: match this package",
+    ]
+    assert skills_rows(run("status", "--no-probe")) == claude_unconfirmed
     shutil.copytree(STANDALONE, repos[1] / ".claude" / "skills" / "qa-check")
     assert "  Skills        active (Claude 6/6; Codex 6/6)" in run("status", "--no-probe").output
     shutil.copytree(STANDALONE, home / ".claude" / "skills" / "qa-check")
-    twice = run("status", "--no-probe").output
-    assert f"  Skills        partial (Claude 5/6; Codex 6/6) - {LEFT_ALONE}" in twice
+    assert skills_rows(run("status", "--no-probe")) == claude_unconfirmed
 
 
 def test_a_repository_registered_in_two_letter_cases_is_counted_once(tmp_path, monkeypatch, home):
@@ -557,10 +582,12 @@ def test_a_doubt_about_one_client_keeps_the_other_clients_count(repo, dests):
     link.parent.mkdir(parents=True)
     link.symlink_to(repo / "absent.md")
 
-    status = run("status", "--no-probe").output
     counts = json.loads(run("status", "--json", "--no-probe").stdout)["skills"]["opt_in"]
 
-    assert f"  Skills        partial (Claude 6/6; Codex 5/6) - {LEFT_ALONE}" in status
+    assert skills_rows(run("status", "--no-probe")) == [
+        f"  Skills        partial (Claude 6/6; Codex 5/6) - {LEFT_ALONE}",
+        "    qa-check files    Claude Code: match this package | Codex: not confirmed",
+    ]
     full = len(OPT_IN_SKILL_NAMES) + 1
     assert (counts["claude"]["present"], counts["claude"]["current"]) == (full, full)
     assert (counts["codex"]["present"], counts["codex"]["current"]) == (full - 1, full - 1)
@@ -608,9 +635,12 @@ def test_status_says_some_copies_stay_when_only_one_client_is_refreshed(repo, de
     _edited(dests[1])
     edited = tree(dests[1])
 
-    row = next(line for line in run("status", "--no-probe").output.splitlines() if "Skills" in line)
+    row, detail = skills_rows(run("status", "--no-probe"))
     assert row.startswith("  Skills        BROKEN - Claude 5/6; Codex 5/6; ")
     assert row.endswith(f"; {LEFT_ALONE}")
+    assert detail == (
+        "    qa-check files    Claude Code: managed copy differs | Codex: not confirmed"
+    )
 
     result = run(*INSTALL)
 
@@ -644,6 +674,201 @@ def test_a_manual_copy_does_not_change_a_core_only_status(repo, dests):
     assert status == before
     assert "opt-in skills not installed - 'nauro setup all --with-skills' adds them" in status
     assert "  Workflow      not installed (opt-in)" in status
+
+
+@pytest.mark.parametrize(
+    ("missing", "finding"),
+    [("nauro-interview", "match this package"), ("qa-check", "not found in checked locations")],
+)
+def test_status_tells_a_missing_qa_check_from_another_missing_skill(missing, finding, repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    shutil.rmtree(dests[0].with_name(missing))
+
+    assert skills_rows(run("status", "--no-probe")) == [
+        f"  Skills        partial (Claude 5/6; Codex 6/6) - {COMPLETE}",
+        f"    qa-check files    Claude Code: {finding} | Codex: match this package",
+    ]
+
+
+@pytest.mark.parametrize("blocked", [False, True], ids=["nothing found", "blocked"])
+@pytest.mark.parametrize("shown", [0, 1], ids=["claude", "codex"])
+def test_status_omits_a_client_without_any_opt_in_skill(shown, blocked, repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    omitted = 1 - shown
+    for name in (*OPT_IN_SKILL_NAMES, "qa-check"):
+        shutil.rmtree(dests[omitted].with_name(name))
+    if blocked:
+        root = (".claude", ".agents")[omitted]
+        link = repo / root / "skills" / "qa-check" / "SKILL.md"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(repo / "absent.md")
+
+    counts = ("Claude 6/6; Codex 1/6", "Claude 1/6; Codex 6/6")[shown]
+    client = ("Claude Code", "Codex")[shown]
+    assert skills_rows(run("status", "--no-probe")) == [
+        f"  Skills        partial ({counts}) - {LEFT_ALONE if blocked else COMPLETE}",
+        f"    qa-check files    {client}: match this package",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rule", "stale", "row"),
+    [
+        (None, False, "partial (Claude 5/6; Cursor 5/5; Codex 6/6) - run 'nauro setup all'"),
+        (
+            "nauro-adopt",
+            False,
+            "partial (Claude 6/6; Cursor 4/5; Codex 6/6) - run 'nauro setup all'",
+        ),
+        ("nauro-interview", False, f"partial (Claude 6/6; Cursor 4/5; Codex 6/6) - {COMPLETE}"),
+        (
+            "nauro-adopt",
+            True,
+            "BROKEN - Claude 6/6; Cursor 4/5; Codex 6/6; installed Nauro skill files differ "
+            "from this release; run 'nauro setup all'",
+        ),
+    ],
+    ids=["claude core", "cursor core", "cursor opt-in", "stale cursor"],
+)
+def test_status_reports_matching_files_when_another_skill_is_the_gap(
+    rule, stale, row, home, repo, dests
+):
+    (home / ".cursor").mkdir()
+    assert run(*INSTALL).exit_code == 0
+    if rule is None:
+        shutil.rmtree(dests[0].with_name("nauro-adopt"))
+    elif stale:
+        (repo / ".cursor" / "rules" / f"{rule}.mdc").write_text("stale\n", encoding="utf-8")
+    else:
+        (repo / ".cursor" / "rules" / f"{rule}.mdc").unlink()
+
+    assert skills_rows(run("status", "--no-probe")) == [
+        f"  Skills        {row}",
+        "    qa-check files    Claude Code: match this package | Codex: match this package",
+    ]
+
+
+@pytest.mark.parametrize("manual", [False, True], ids=["no copy", "manual copy"])
+@pytest.mark.parametrize("stale", [False, True], ids=["missing", "stale"])
+def test_status_adds_no_files_line_when_neither_client_qualifies(stale, manual, repo, dests):
+    if manual:
+        shutil.copytree(STANDALONE, dests[0])
+    core = dests[0].with_name("nauro-adopt") / "SKILL.md"
+    core.unlink()
+    if stale:
+        core.write_text("stale\n", encoding="utf-8")
+
+    (row,) = skills_rows(run("status", "--no-probe"))
+
+    assert row.startswith(f"  Skills        {'BROKEN - ' if stale else 'partial ('}Claude 0/6; ")
+
+
+def test_status_adds_no_files_line_to_a_complete_install(repo):
+    assert run(*INSTALL).exit_code == 0
+
+    assert skills_rows(run("status", "--no-probe")) == [
+        "  Skills        active (Claude 6/6; Codex 6/6)"
+    ]
+
+
+@pytest.mark.parametrize("stale", [False, True], ids=["partial", "stale"])
+@pytest.mark.parametrize("hidden", ["legacy", "unreadable"])
+def test_status_adds_no_files_line_to_a_legacy_or_unreadable_row(hidden, stale, home, repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    shutil.rmtree(dests[0])
+    if stale:
+        write_recorded(dests[0], OLDER, OLDER)
+    if hidden == "legacy":
+        legacy = home / ".codex" / "skills" / "nauro-adopt" / "SKILL.md"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text("legacy\n", encoding="utf-8")
+        expected = "  Skills        BROKEN - 1 legacy Nauro skill copy under "
+    else:
+        skill = dests[1].with_name("nauro-interview") / "SKILL.md"
+        skill.unlink()
+        skill.mkdir()
+        expected = f"  Skills        {'BROKEN - Claude 5/6; ' if stale else 'unknown - '}"
+
+    (row,) = skills_rows(run("status", "--no-probe"))
+
+    assert row.startswith(expected)
+    assert ("could not read" in row) is (hidden == "unreadable")
+
+
+def test_status_json_is_unchanged_and_each_call_surveys_once(monkeypatch, repo, dests):
+    assert run(*INSTALL).exit_code == 0
+    shutil.rmtree(dests[0])
+    _edited(dests[1])
+    surveys = []
+    survey = skills.survey_qa_check_places
+
+    def counted(*args):
+        surveys.append(args)
+        return survey(*args)
+
+    monkeypatch.setattr(skills, "survey_qa_check_places", counted)
+
+    assert skills_rows(run("status", "--no-probe")) == [
+        f"  Skills        partial (Claude 5/6; Codex 5/6) - {LEFT_ALONE}",
+        "    qa-check files    Claude Code: not found in checked locations | Codex: not confirmed",
+    ]
+    assert len(surveys) == 1
+    result = run("status", "--json", "--no-probe")
+    assert len(surveys) == 2
+
+    assert result.exit_code == 0
+    (store,) = (registry_file().parent / "projects").iterdir()
+    none = {"present": 0, "current": 0, "expected": 0}
+    core = {"present": 1, "current": 1, "expected": 1}
+    opt_in = {"present": 4, "current": 4, "expected": 5}
+    agents = {"present": 0, "current": 0, "expected": len(AGENT_NAMES)}
+    assert json.loads(result.stdout) == {
+        "project": "demo",
+        "project_id": store.name,
+        "store_path": str(store),
+        "shared_name_count": 0,
+        "sync": {"cloud": False, "authenticated": False, "active": False},
+        "mcp": {
+            "repo_count": 1,
+            "wired_repos": 1,
+            "codex_global": True,
+            "cursor_global": False,
+            "legacy_cursor_repos": 0,
+            "probed": False,
+            "healthy": None,
+            "untrusted_commands": 0,
+            "unreadable": [],
+        },
+        "codex_hooks": {
+            "repo_count": 1,
+            "configured_repos": 0,
+            "complete": None,
+            "probed": False,
+            "healthy": None,
+            "untrusted_commands": 0,
+            "unreadable": [],
+        },
+        "skills": {
+            "core": {"claude": core, "cursor": none, "codex": core},
+            "opt_in": {"claude": opt_in, "cursor": none, "codex": opt_in},
+            "legacy_codex_copies": 0,
+            "unreadable": [],
+        },
+        "workflow_agents": {
+            "claude": agents,
+            "cursor": none,
+            "codex": agents,
+            "unreadable": [],
+        },
+        "agents_md": {"repo_count": 1, "generated_repos": 1, "unreadable": []},
+        "decisions": {
+            "local": 1,
+            "remote": None,
+            "in_sync": None,
+            "last_full_sync": None,
+            "quarantined_collisions": [],
+        },
+    }
 
 
 # ── other registered projects ───────────────────────────────────────────────

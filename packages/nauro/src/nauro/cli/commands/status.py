@@ -212,6 +212,8 @@ class _SkillArtifacts:
     opt_in_skills: _SurfacePair
     legacy_codex_skills: int
     qa_check_left_alone: bool = False
+    qa_claude: QaStanding = QaStanding.ABSENT
+    qa_codex: QaStanding = QaStanding.ABSENT
 
 
 @dataclass(frozen=True)
@@ -442,6 +444,8 @@ def _skill_artifacts(
         legacy_codex_skills=sum(legacy.value),
         qa_check_left_alone=bool(qa_check.blockers)
         or QaStanding.LEFT_ALONE in {qa_claude, qa_codex},
+        qa_claude=qa_claude,
+        qa_codex=qa_codex,
     )
     return _Probe(
         artifacts,
@@ -673,8 +677,32 @@ _SKILLS_INACTIVE_LINE = (
 )
 
 
+_QA_CHECK_FILES = {
+    QaStanding.ABSENT: "not found in checked locations",
+    QaStanding.CURRENT: "match this package",
+    QaStanding.OUTDATED: "managed copy differs",
+    QaStanding.LEFT_ALONE: "not confirmed",
+}
+
+
+def _with_qa_check_files(row: str, skills: _SkillArtifacts) -> str:
+    """Add the ``qa-check`` file finding below an incomplete or stale Skills row.
+    A client with neither a ``qa-check`` finding nor any opt-in skill is left out.
+    """
+    opt_in = skills.opt_in_skills
+    findings = [
+        f"{client.value}: {_QA_CHECK_FILES[standing]}"
+        for client, standing, present in (
+            (QaClient.CLAUDE, skills.qa_claude, opt_in.claude.present),
+            (QaClient.CODEX, skills.qa_codex, opt_in.codex.present),
+        )
+        if standing is not QaStanding.ABSENT or present > 0
+    ]
+    return f"{row}\n    qa-check files    {' | '.join(findings)}" if findings else row
+
+
 def _skills_status_line(snapshot: _WiringSnapshot) -> str:
-    """Render the Skills row.
+    """Render the Skills row, with the ``qa-check`` files below a partial or stale one.
     Missing core skills are a wiring defect; opt-in skills absent in full stay inside an "active"
     row. Stale files and legacy ``~/.codex/skills`` copies are BROKEN.
     """
@@ -700,11 +728,11 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
         remedy = "nauro setup all'"
         if opt_in.stale:
             remedy = f"nauro setup all --with-skills'{left_alone}"
-        return _broken_line(
+        row = (
             f"  Skills        BROKEN - {_surface_detail(core, opt_in)}; installed Nauro "
-            f"skill files differ from this release; run '{remedy}",
-            failures,
+            f"skill files differ from this release; run '{remedy}"
         )
+        return _broken_line(row, failures) if failures else _with_qa_check_files(row, skills)
     if failures:
         return _unknown_line("Skills", failures)
     if core.expected == 0:
@@ -712,17 +740,19 @@ def _skills_status_line(snapshot: _WiringSnapshot) -> str:
     if not core.fully_current:
         if core.present == 0 and opt_in.present == 0:
             return _SKILLS_INACTIVE_LINE
-        return f"  Skills        partial ({_surface_detail(core, opt_in)}) - run 'nauro setup all'"
+        row = f"  Skills        partial ({_surface_detail(core, opt_in)}) - run 'nauro setup all'"
+        return _with_qa_check_files(row, skills)
     if opt_in.present == 0:
         return (
             "  Skills        active (core installed; opt-in skills not installed - "
             "'nauro setup all --with-skills' adds them)"
         )
     if not opt_in.fully_current:
-        return (
+        row = (
             f"  Skills        partial ({_surface_detail(core, opt_in)}) - "
             f"run 'nauro setup all --with-skills'{left_alone}"
         )
+        return _with_qa_check_files(row, skills)
     return f"  Skills        active ({_surface_detail(core, opt_in)})"
 
 
