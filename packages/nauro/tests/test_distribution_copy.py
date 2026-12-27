@@ -34,7 +34,7 @@ PACKAGE_GUIDE = "packages/nauro/README.md"
 
 QA_GUIDE = "docs/qa-check.md"
 
-QA_DEVELOPMENT_ONLY = ("optional-look-up-a-decision", "verify-a-fix", "add-a-regression-test")
+QA_TASKS = ("optional-look-up-a-decision", "verify-a-fix", "add-a-regression-test")
 
 QA_REQUEST = (
     "QA this branch against main. Find what could have broken, test it, and show me the evidence."
@@ -287,42 +287,51 @@ def _bash_blocks(markdown: str) -> list[str]:
     return [block.split("\n```", 1)[0] for block in markdown.split("```bash\n")[1:]]
 
 
-def test_qa_guide_separates_the_released_skill_from_main_before_any_command() -> None:
-    for entry in ("install-the-skill", "ask"):
-        choice, fence, _ = _section(QA_GUIDE, entry).partition("```")
-        assert fence, entry
-        choice = choice.partition("\n### ")[0]
-        assert "shipped with" in choice and "Nauro 1.24.0" in choice, entry
-        assert {*QA_DEVELOPMENT_ONLY, "development-main"} <= {
-            target.removeprefix("#") for target in _targets(choice)
-        }, entry
+def _introduction(anchor: str) -> str:
+    """Return what a guide section says before its first code fence or subsection."""
+    lead, fence, _ = _section(QA_GUIDE, anchor).partition("```")
+    assert fence, anchor
+    return lead.partition("\n### ")[0]
 
 
-def test_qa_guide_routes_select_the_version_they_name_only_after_a_clone() -> None:
-    sources = set()
-    for anchor, ref in (("nauro-1240", "nauro-v1.24.0"), ("development-main", "main")):
-        route = _section(QA_GUIDE, anchor)
-        (block,) = _bash_blocks(route)
-        clear, source, clone = block.splitlines()
-        assert clear == "unset NAURO", anchor
-        assert source.startswith('SOURCE="$PWD/') and source.endswith('"'), anchor
-        sources.add(source)
-        assert shlex.split(clone) == [
-            *("git", "clone", "--branch", ref, "https://github.com/Nauro-AI/nauro.git"),
-            *("$SOURCE", "&&", "NAURO=$SOURCE"),
-        ], anchor
-        assert '"$SOURCE" && NAURO="$SOURCE"' in clone, anchor
-        assert "#check-and-install-the-files" in _targets(route), anchor
-    assert len(sources) == 2
+def test_qa_guide_links_every_task_and_the_install_before_any_request() -> None:
+    targets = _targets(_introduction("ask"))
+    assert {f"#{anchor}" for anchor in (*QA_TASKS, "install-the-skill")} <= set(targets)
 
 
-def test_qa_guide_sends_the_newer_tasks_to_the_development_route() -> None:
-    for anchor in QA_DEVELOPMENT_ONLY:
-        lead, fence, _ = _section(QA_GUIDE, anchor).partition("```")
-        assert fence, anchor
-        assert "Nauro 1.24.0 does not have this step" in lead, anchor
-        assert "#development-main" in _targets(lead), anchor
-        assert "#install-the-skill" not in _targets(lead), anchor
+def test_qa_guide_has_one_route_that_clones_the_release_tag() -> None:
+    install = _section(QA_GUIDE, "install-the-skill")
+    steps = [line for line in _lines_outside_code(install) if line.startswith("### ")]
+    assert steps == ["### Nauro 1.25.0", "### Check and install the files"]
+    route = _section(QA_GUIDE, "nauro-1250")
+    (block,) = _bash_blocks(route)
+    clear, source, clone = block.splitlines()
+    assert clear == "unset NAURO"
+    assert source.startswith('SOURCE="$PWD/') and source.endswith('"')
+    assert shlex.split(clone) == [
+        *("git", "clone", "--branch", "nauro-v1.25.0", "https://github.com/Nauro-AI/nauro.git"),
+        *("$SOURCE", "&&", "NAURO=$SOURCE"),
+    ]
+    assert '"$SOURCE" && NAURO="$SOURCE"' in clone
+    assert "#check-and-install-the-files" in _targets(route)
+    assert [line for line in _read(QA_GUIDE).splitlines() if "git clone" in line] == [clone]
+
+
+def test_qa_guide_says_how_to_replace_a_copy_without_the_newer_tasks() -> None:
+    lead = _introduction("install-the-skill")
+    (older,) = [line for line in lead.splitlines() if "Nauro 1.24.0 does not have" in line]
+    assert _targets(older) == [f"#{anchor}" for anchor in QA_TASKS]
+    (managed,) = [line for line in lead.splitlines() if "If Nauro installed it" in line]
+    assert "`nauro setup all --with-skills` from the repository of a Nauro project" in managed
+    upgrade = managed.partition("`nauro setup all")[0]
+    assert "upgrade `nauro`" in upgrade and "to 1.25.0 or newer" in upgrade
+    assert "The command fails outside one" in managed
+    assert _targets(upgrade) == [f"../{PACKAGE_GUIDE}#test-a-branch-with-qa-check"]
+    assert "uv tool upgrade nauro" in _section(PACKAGE_GUIDE, "test-a-branch-with-qa-check")
+    (manual,) = [line for line in lead.splitlines() if "edited it or copied it by hand" in line]
+    assert "move the old folder away and copy" in manual
+    for anchor in QA_TASKS:
+        assert "#install-the-skill" in _targets(_introduction(anchor)), anchor
 
 
 def test_qa_guide_compares_and_installs_only_from_a_selected_source() -> None:

@@ -14,36 +14,24 @@ You need:
 
 ## Install the skill
 
-Choose the skill by what you want to do:
+These steps install the skill shipped with Nauro 1.25.0. They need neither a Nauro project nor an installed `nauro` command. If you already have that version, skip to [Ask](#ask). To find out, follow the steps as far as the optional comparison.
 
-- **Compare a branch with its base:** use the skill shipped with [Nauro 1.24.0](#nauro-1240).
-- **Also [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test):** use [development main](#development-main). It includes the branch comparison and can change at any time.
+The skill from Nauro 1.24.0 does not have the steps to [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test). If you need one of them, replace your copy:
 
-If the copy you need is already installed, skip to [Ask](#ask). Otherwise follow one of the two routes. Neither needs a Nauro project. To see whether an installed copy matches one of these sources, follow that route as far as the optional comparison.
+- **If Nauro installed it and you have not changed it:** [upgrade `nauro`](../packages/nauro/README.md#test-a-branch-with-qa-check) to 1.25.0 or newer, then run `nauro setup all --with-skills` from the repository of a Nauro project. The command fails outside one.
+- **If you edited it or copied it by hand:** follow the steps below. You clone the new version, move the old folder away and copy.
 
-### Nauro 1.24.0
+### Nauro 1.25.0
 
 Run this in a directory outside your project and every skills directory:
 
 ```bash
 unset NAURO
-SOURCE="$PWD/nauro-qa-1.24.0"
-git clone --branch nauro-v1.24.0 https://github.com/Nauro-AI/nauro.git "$SOURCE" && NAURO="$SOURCE"
+SOURCE="$PWD/nauro-qa-1.25.0"
+git clone --branch nauro-v1.25.0 https://github.com/Nauro-AI/nauro.git "$SOURCE" && NAURO="$SOURCE"
 ```
 
 Git's notice about a detached HEAD is expected for a tag. If the clone fails, stop. If the directory is left from an earlier visit, give `SOURCE` a new name and run all three lines again. Then [check and install the files](#check-and-install-the-files).
-
-### Development main
-
-You need this one to look up a decision, verify a fix or draft a regression test. If your installed copy already has the step you want, skip the clone. Otherwise run this in a directory outside your project and every skills directory:
-
-```bash
-unset NAURO
-SOURCE="$PWD/nauro-qa-main"
-git clone --branch main https://github.com/Nauro-AI/nauro.git "$SOURCE" && NAURO="$SOURCE"
-```
-
-If the clone fails, stop. If the directory is left from an earlier visit, give `SOURCE` a new name and run all three lines again, because the old directory does not follow `main`. Then [check and install the files](#check-and-install-the-files). They show how to compare or move a copy you already have. Never copy over it.
 
 ### Check and install the files
 
@@ -75,7 +63,7 @@ Still in the project root, run the one line for your client and the place you wa
 
 The Claude Code line uses your active profile, or `~/.claude` if `CLAUDE_CONFIG_DIR` is unset or empty. Do not start Claude Code with an empty one: it would not read `~/.claude`. Codex reads `~/.agents/skills` under any `CODEX_HOME`.
 
-Optional: if a copy is already there, compare it with the source you chose. This only reads. For a copy in another place, set `QA_SKILL` to its absolute path, and set it from the table again before you install.
+Optional: if a copy is already there, compare it with your clone. This only reads. For a copy in another place, set `QA_SKILL` to its absolute path, and set it from the table again before you install.
 
 ```bash
 test -n "$NAURO" && test -n "$QA_SKILL" &&
@@ -84,7 +72,7 @@ test -n "$NAURO" && test -n "$QA_SKILL" &&
     echo "Both files match the selected source."
 ```
 
-If you see that message for a folder your client uses now, keep the copy and skip the install. A copy in `~/.claude` does not count while `CLAUDE_CONFIG_DIR` names another profile. Without the message, no source is selected, or a file is missing or different: stop and look at both copies. The difference may be your own edit or another version, or `main` may have moved since you installed it. Other files in the folder, such as Nauro's install record, are fine. A match describes the files on disk. It does not prove which copy your client loaded, and neither does the `nauro` version, a successful setup or a prompt.
+If you see that message for a folder your client uses now, keep the copy and skip the install. A copy in `~/.claude` does not count while `CLAUDE_CONFIG_DIR` names another profile. Without the message, no source is selected, or a file is missing or different: stop and look at both copies. The difference may be your own edit or another version. Other files in the folder, such as Nauro's install record, are fine. A match describes the files on disk. It does not prove which copy your client loaded, and neither does the `nauro` version, a successful setup or a prompt.
 
 Keep only one copy that each client can find. If there is an old one, first move it somewhere outside every skills directory and keep it, with any edits you made.
 
@@ -101,11 +89,11 @@ test -n "$NAURO" && test -n "$QA_SKILL" &&
 
 Without that message, stop and look at that folder: nothing was copied, or only a part. To add the other client, repeat from the table. Installing the skill does not approve any command. You [approve a plan](#approve-the-plan) later.
 
-To update later, clone again into a fresh directory with your route above, read the new files, move the old folder away and copy again.
+When this page names a newer version, clone that one into a fresh directory, read the new files, move the old folder away and copy again.
 
 ## Ask
 
-The first requests below compare a branch with its base. The skill shipped with Nauro 1.24.0 can do that. To [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test), you need the skill from [development main](#development-main). If you have no copy yet, [choose one](#install-the-skill).
+The first requests below compare a branch with its base. You can also [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test). If you have no copy yet, [install the skill](#install-the-skill).
 
 If someone sent you a regression to try yourself, go to [Repeat a reported regression](#repeat-a-reported-regression) instead. You do not switch branches for that.
 
@@ -127,7 +115,7 @@ The agent reads your code, and any output it captures, with its usual permission
 
 ### Optional: look up a decision
 
-If you already keep decisions in a Nauro project, you can ask the agent to find the one that says what your change should do. It looks only when you ask. The skill from Nauro 1.24.0 does not have this step, so [use the one from development main](#development-main).
+If you already keep decisions in a Nauro project, you can ask the agent to find the one that says what your change should do. It looks only when you ask. If your copy does not have this step, [replace it](#install-the-skill).
 
 Name the project and one interface you trust, and allow the reads. In this invented request, `pennykeep` is a budgeting project stored on your machine:
 
@@ -308,7 +296,7 @@ One result covers one task. If it holds on both sides, that does not clear the b
 
 ## Repeat a reported regression
 
-When a teammate sends you a confirmed regression that the agent found with the project's own commands, you can run the same comparison on your machine, even if the branches have moved since. This is an ordinary comparison of two commits, so the skill from Nauro 1.24.0 can do it. If you have no copy yet, [install it](#nauro-1240). Once it is installed, you do not need development main, another Nauro checkout, a decision project, the runner or a third commit.
+When a teammate sends you a confirmed regression that the agent found with the project's own commands, you can run the same comparison on your machine, even if the branches have moved since. This is an ordinary comparison of two commits, so the skill from Nauro 1.24.0 can do it too. If you have no copy yet, [install it](#install-the-skill). Once it is installed, you do not need another Nauro checkout, a decision project, the runner or a third commit.
 
 If you are the sender, share the full answer that [section 6 of the skill](../skills/qa-check/SKILL.md#6-report) describes, not only a JSON report, so that it can be followed without your conversation or files. Remove secrets and private data first, and mark what you left out and what cannot be repeated without it.
 
@@ -335,7 +323,7 @@ Your teammate's approval does not carry over. When you [approve the plan](#appro
 
 ## Verify a fix
 
-Once a fix for a reported regression is committed, a new session can check it. The agent repeats the original task and its controls on three commits: the base, where the task worked, the broken commit, and the fix. The skill from Nauro 1.24.0 does not have this step, so [use the one from development main](#development-main).
+Once a fix for a reported regression is committed, a new session can check it. The agent repeats the original task and its controls on three commits: the base, where the task worked, the broken commit, and the fix. If your copy does not have this step, [replace it](#install-the-skill).
 
 All three commits must be in your local checkout. To get the full ID of the fix, list your local branches with `git --no-pager for-each-ref --format="%(objectname) %(refname)" refs/heads/`. Run it exactly as shown, then copy the ID from the row that ends in `refs/heads/` and the exact name of your branch. If the command fails or no row matches exactly, stop and find the right branch. Give the ID rather than the name, which can move or also belong to a tag. Then start a new session in the project and paste the whole earlier answer below your request. In Claude Code:
 
@@ -380,7 +368,7 @@ This is only the core of the answer. The full one also shows the commits, how th
 
 ## Add a regression test
 
-Once you have confirmed a regression that the agent found with your project's own commands, you can ask for one test that would catch it. You get a patch that adds one new file to your existing tests. The skill from Nauro 1.24.0 does not have this step, so [use the one from development main](#development-main).
+Once you have confirmed a regression that the agent found with your project's own commands, you can ask for one test that would catch it. You get a patch that adds one new file to your existing tests. If your copy does not have this step, [replace it](#install-the-skill).
 
 Start a new session in the project and paste the whole earlier answer below your request. For a draft only, in Claude Code:
 
