@@ -91,7 +91,7 @@ nauro setup all --with-skills
 nauro status
 ```
 
-For 1.24.0, look for `Claude 6/6` or `Codex 6/6` on the Skills line. If the count is missing, lower or marked `partial`, read the setup messages. Setup can exit successfully while skipping `qa-check` because of linked or overlapping skills folders. Nauro leaves manual and edited copies of `qa-check` alone. To switch to the packaged skill, move your old copy outside every skills directory, keep it as a backup and rerun setup. Keep only one copy visible to each client.
+From 1.24.0, look for `Claude 6/6` or `Codex 6/6` on the Skills line. If the count is missing, lower or marked `partial`, read the setup messages. Setup can exit successfully while skipping `qa-check` because of linked or overlapping skills folders. Nauro leaves manual and edited copies of `qa-check` alone. To switch to the packaged skill, move your old copy outside every skills directory, keep it as a backup and rerun setup. Keep only one copy visible to each client.
 
 Have both branches, the build tools and the dependencies available locally. Start a fresh session on your branch. Try this in Claude Code.
 

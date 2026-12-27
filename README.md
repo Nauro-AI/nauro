@@ -86,7 +86,7 @@ Restart your agent. Run `/nauro-adopt` in Claude Code, `$nauro-adopt` in Codex o
 
 Missing `qa-check`? [Upgrade Nauro](packages/nauro/README.md#test-a-branch-with-qa-check) and run `nauro setup all --with-skills` from your repo root.
 
-In 1.24.0, check `nauro status` for `Claude 6/6` or `Codex 6/6` under Skills. [Troubleshoot partial installs](packages/nauro/README.md#test-a-branch-with-qa-check).
+From 1.24.0, check `nauro status` for `Claude 6/6` or `Codex 6/6` under Skills. [Troubleshoot partial installs](packages/nauro/README.md#test-a-branch-with-qa-check).
 
 Restart Claude Code on your branch. For Codex, substitute `$qa-check`.
 
