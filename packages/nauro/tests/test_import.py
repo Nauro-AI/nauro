@@ -2310,7 +2310,7 @@ def test_import_cli_skips_status_lines_below_the_title(tmp_path: Path, monkeypat
         ("- Status:\n- **Status:** Rejected", "rejected"),
         ("**Date:** 2024-01-10 <!-- day -->\n**Status:** Rejected", "rejected"),
         ("**Status:** Rejected <!-- or accepted -->", "rejected"),
-        ("**Status:** Accepted\n- Status: Rejected", "rejected"),
+        ("**Status:** Rejected\n- Status:", "rejected"),
     ],
 )
 def test_import_skips_status_line_below_the_title(
@@ -2347,6 +2347,12 @@ def test_import_skips_status_line_below_the_title(
         "# T\n\n- Status: Accepted\n\n**Status:** Rejected\n",
         "# T\n\n- **Status:** Rejected\n- Status: Accepted\n",
         "# T\n\n**Status:** Rejected\n- Status: Accepted\n",
+        "# T\n\n**Status:** Accepted\n- Status: Rejected\n",
+        "# T\n\n**Status:** Rejected\n**Status:** Rejected\n",
+        "# T\n\n**Status:** Accepted\n\n* * *\n\n**Previous decision:** [Use MySQL](0002.md)\n\n"
+        "- Status: Superseded by this ADR\n",
+        "# T\n\n**Status:** Accepted\n\n**Previous decision:** [Use MySQL](0002.md)\n\n"
+        "- Status: Superseded by this ADR\n",
         "# T\n\n**Date:** 2025-10-02 <!--\n**Status:** Rejected\n-->\n**Status:** Accepted\n",
         "# T\n\n**Status:** Rejected | **Status:** Accepted\n--- | ---\nMySQL | PostgreSQL\n",
         "# T\n\n**Example:** The old gateway returned this header:\n\nStatus: Rejected\n",

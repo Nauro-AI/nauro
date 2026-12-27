@@ -512,20 +512,19 @@ def _has_bold_label(line: str) -> bool:
 
 
 def _extract_status_line(body: str) -> str:
-    """Read a ``Status:`` line among the list items and bold labels below the title.
-    A plain bullet wins; an unmarked line counts only directly below the title."""
+    """Read the only ``Status:`` line among the list items and bold labels below the title.
+    An unmarked line counts only directly below the title."""
     status = ""
     for index, line in enumerate(filter(str.strip, _lines_below_title(body))):
         if "|" in line or line.rfind("<!--") > line.rfind("-->"):
             break
-        is_bullet = line.startswith(("* ", "- "))
-        item = line[2:].lstrip() if is_bullet else line
-        is_bold = item.startswith("**")
+        item = line[2:].lstrip() if line.startswith(("* ", "- ")) else line
         text = item.replace("**", "")
-        if text.lower().startswith("status:") and (is_bullet or is_bold or index == 0):
+        is_marked = line.startswith(("* ", "- ", "**"))
+        if text.lower().startswith("status:") and (is_marked or index == 0):
             value = text[len("status:") :].strip()
-            if value and is_bullet and not is_bold:
-                return value
+            if value and status:
+                return ""
             status = status or value
         elif not (_has_bold_label(line) or line.lstrip().startswith(("* ", "- "))):
             break
