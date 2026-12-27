@@ -18,8 +18,8 @@ pip install nauro-core
 
 ## Design principles
 
-- **No I/O**: no filesystem, no network; callers inject pre-loaded data. Runtime dependencies are compute-only (BM25, parsing, validation); embeddings are an optional extra (`nauro-core[embeddings]`)
-- **Function injection**: callers pass pre-loaded data (`files: dict[str, str]`, `decisions: list[dict]`); nauro-core never reads files or calls APIs
+- **No I/O by default**: no filesystem, no network; callers inject pre-loaded data. Runtime dependencies are compute-only (BM25, parsing, validation). Embeddings are an optional extra (`nauro-core[embeddings]`). Embedding search, when a caller turns it on, can download a model from Hugging Face and cache it on disk
+- **Function injection**: callers pass pre-loaded data (`files: dict[str, str]`, `decisions: list[Decision]`). Apart from loading that optional model, nauro-core reads no files and calls no APIs itself
 - **Import isolation**: enforced via `import-linter`, so nauro-core cannot import from `nauro` or `mcp_server`
 
 ## Usage
@@ -31,7 +31,7 @@ from nauro_core import parse_decision, build_l0, compute_hash
 decision = parse_decision(markdown_content, "042-use-s3.md")
 
 # Build L0 context from pre-loaded files
-context = build_l0(files={"state.md": state, "stack.md": stack}, decisions=decisions)
+context = build_l0(files={"state.md": state, "stack.md": stack}, decisions=[decision])
 
 # Check for duplicate decisions
 hash_val = compute_hash(title="Use S3 for storage", rationale="...")
