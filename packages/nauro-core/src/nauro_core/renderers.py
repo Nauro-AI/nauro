@@ -143,9 +143,7 @@ def _check_decision_body(result: dict, prologue: _EnvelopePrologue) -> str:
         _extract_call_to_action(assessment)
         or "Call get_decision (mode=full) on each decision you reason about before proposing."
     )
-    lead = (
-        f"{count} related {'decision' if count == 1 else 'decisions'}. {cta} {LEXICAL_RANK_CAVEAT}"
-    )
+    lead = f"{count} {'match' if count == 1 else 'matches'}. {cta} {LEXICAL_RANK_CAVEAT}"
     lines.append(lead)
     lines.append("")
 
