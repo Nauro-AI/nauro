@@ -2263,12 +2263,110 @@ def test_import_madr_status_precedence_and_edge_cases(
         assert counts["_skipped_reasons"] == [f"0001-edge.md: status is {expected_reason}"]
 
 
+def test_import_cli_skips_status_lines_below_the_title(tmp_path: Path, monkeypatch):
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    for name, title, metadata in [
+        (
+            "0001-use-mysql.md",
+            "Use MySQL",
+            "**Date:** 2024-01-10\n**Status:** Superseded by ADR-0004",
+        ),
+        ("0002-use-graphql.md", "Use GraphQL", "- **Status**: Rejected"),
+        ("0003-use-redis.md", "Use Redis", "Status: Deprecated"),
+        ("0004-use-postgresql.md", "Use PostgreSQL", "**Status:** Accepted"),
+    ]:
+        (adr_dir / name).write_text(
+            f"# {title}\n\n{metadata}\n\n## Context\n\nWhy.\n\n## Decision\n\nUse it.\n",
+            encoding="utf-8",
+        )
+
+    result = _adr_cli(tmp_path, monkeypatch, adr_dir)
+
+    assert result.exit_code == 0
+    assert "1 ADR(s) imported" in result.output
+    assert "3 ADR(s) skipped" in result.output
+    assert "0001-use-mysql.md: status is superseded" in result.output
+    assert "0002-use-graphql.md: status is rejected" in result.output
+    assert "0003-use-redis.md: status is deprecated" in result.output
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected_reason"),
+    [
+        ("**Status:** Rejected", "rejected"),
+        ("**Status**: Rejected", "rejected"),
+        ("Status: Rejected", "rejected"),
+        ("- **Status:** Rejected", "rejected"),
+        ("* **Status**: Rejected", "rejected"),
+        ("Status: **Rejected**", "rejected"),
+        ("**STATUS:** Rejected", "rejected"),
+        ("status: rejected", "rejected"),
+        ("**Status:** Superseded in part by ADR-0003", "superseded"),
+        ("**Status:** Superceded by ADR-0003", "superseded"),
+        ("**Date:** 2024-01-10\n**Status:** Rejected", "rejected"),
+        ("**Date**: 2024-01-10\n\n**Status**: Rejected", "rejected"),
+        ("- Deciders:\n  - Ana\n- **Status:** Rejected", "rejected"),
+        ("- Status:\n- **Status:** Rejected", "rejected"),
+    ],
+)
+def test_import_skips_status_line_below_the_title(
+    scaffolded_store: Path, tmp_path: Path, metadata: str, expected_reason: str
+):
+    adr_dir = tmp_path / "status_line_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-edge.md").write_text(
+        f"# Use MySQL\n\n{metadata}\n\n## Decision\n\nUse MySQL.\n", encoding="utf-8"
+    )
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {
+        "imported": 0,
+        "skipped": 1,
+        "_skipped_reasons": [f"0001-edge.md: status is {expected_reason}"],
+    }
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "# T\n\nThe old service was slow.\n\n**Status:** Rejected\n",
+        "# T\n\n**Example** response from the old service.\n\n**Status:** Rejected\n",
+        "# T\n\n**Unclosed: bold text\n\n**Status:** Rejected\n",
+        "# T\n\n## Context\n\n**Status:** Rejected\n",
+        "# T\n\n- Related: ADR-0003\n  - **Status:** Rejected\n",
+        "# T\n\n    **Status:** Rejected\n",
+        "```md\n# Example\n\n**Status:** Rejected\n```\n\n# T\n",
+        "# T\n\n```md\n**Status:** Rejected\n```\n",
+        "# T\n\n**Status:** Rejected\n\n## Status\n\nAccepted\n",
+        "---\nstatus: accepted\n---\n\n# T\n\n**Status:** Rejected\n",
+        "# T\n\n- Status: Accepted\n\n**Status:** Rejected\n",
+        "# T\n\n- **Status:** Rejected\n- Status: Accepted\n",
+    ],
+)
+def test_import_keeps_adr_when_status_text_does_not_decide(
+    scaffolded_store: Path, tmp_path: Path, content: str
+):
+    adr_dir = tmp_path / "kept_adrs"
+    adr_dir.mkdir()
+    (adr_dir / "0001-edge.md").write_text(
+        f"{content}\n## Decision\n\nUse PostgreSQL.\n", encoding="utf-8"
+    )
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {"imported": 1, "skipped": 0, "_skipped_reasons": []}
+
+
 @pytest.mark.parametrize(
     "content",
     [
         "---\nstatus: accepted\n---\n\n# Use PostgreSQL\n\n"
         "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
         "# Use PostgreSQL\n\n* Status: accepted\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+        "# Use PostgreSQL\n\n**Status:** Accepted\n\n"
         "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
     ],
 )

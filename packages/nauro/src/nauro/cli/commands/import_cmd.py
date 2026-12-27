@@ -477,20 +477,21 @@ def _extract_front_matter_status(front_matter: str) -> str:
     return ""
 
 
-def _extract_bullet_status(body: str) -> str:
-    """Read a ``* Status:`` or ``- Status:`` bullet directly below the first title heading."""
+def _lines_below_title(body: str) -> list[str]:
+    """Return the lines after the first title heading, or none if a code fence comes first."""
     lines = body.splitlines()
-    title_index = None
     for index, line in enumerate(lines):
         stripped = line.lstrip(" ")
         if len(line) - len(stripped) <= 3 and stripped.startswith(("```", "~~~")):
-            return ""
+            return []
         if line.startswith("#") and (len(line) == 1 or line[1].isspace()):
-            title_index = index
-            break
-    if title_index is None:
-        return ""
-    for line in lines[title_index + 1 :]:
+            return lines[index + 1 :]
+    return []
+
+
+def _extract_bullet_status(body: str) -> str:
+    """Read a ``* Status:`` or ``- Status:`` bullet directly below the first title heading."""
+    for line in _lines_below_title(body):
         if not line.strip():
             continue
         if line.startswith(("* ", "- ")):
@@ -504,8 +505,29 @@ def _extract_bullet_status(body: str) -> str:
     return ""
 
 
+def _has_bold_label(line: str) -> bool:
+    """Return True for a line such as ``**Date:** 2024-01-10`` or ``**Date**: 2024-01-10``."""
+    label, closing, rest = line.removeprefix("**").partition("**")
+    return line.startswith("**") and closing != "" and (label.endswith(":") or rest.startswith(":"))
+
+
+def _extract_status_line(body: str) -> str:
+    """Read a ``Status:`` line among the list items and bold labels below the title."""
+    for line in _lines_below_title(body):
+        text = line.replace("**", "")
+        if text.startswith(("* ", "- ")):
+            text = text[2:].lstrip()
+        if text.lower().startswith("status:"):
+            value = text[len("status:") :].strip()
+            if value:
+                return value
+        elif line.strip() and not (_has_bold_label(line) or line.lstrip().startswith(("* ", "- "))):
+            break
+    return ""
+
+
 def _extract_adr_status(content: str) -> str:
-    """Return the first non-empty ADR status from section, front matter, or title bullet."""
+    """Return the first non-empty ADR status: section, front matter, title bullet, status line."""
     section_status = (_extract_section(content, "Status") or "").strip()
     if section_status:
         return section_status.lower()
@@ -513,8 +535,7 @@ def _extract_adr_status(content: str) -> str:
     fm_status = _extract_front_matter_status(front_matter)
     if fm_status:
         return fm_status.lower()
-    bullet_status = _extract_bullet_status(body)
-    return bullet_status.lower()
+    return (_extract_bullet_status(body) or _extract_status_line(body)).lower()
 
 
 def _extract_adr_title(content: str) -> str | None:
