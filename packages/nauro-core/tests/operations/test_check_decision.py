@@ -331,34 +331,41 @@ def test_use_stopword_does_not_force_false_positive() -> None:
     assert result.related_decisions == []
 
 
-def test_long_approach_is_capped_for_retrieval() -> None:
-    """``proposed_approach`` over 200 chars has tokens past the cap dropped
-    from the BM25 input. Tokens before the cap still retrieve normally.
-    Locks the 100/200 truncation contract carried over from the
-    pre-cutover ``pseudo_proposal`` construction.
-    """
-    store = _store_with(
-        _seed_decision(
-            5,
-            "Adopt Cassandra",
-            "Cassandra for wide-column write-heavy workloads.",
-        ),
-        _seed_decision(
-            6,
-            "Adopt PostgreSQL",
-            "PostgreSQL for ACID transactional semantics.",
-        ),
+def _database_store() -> InMemoryStore:
+    return _store_with(
+        _seed_decision(5, "Adopt Cassandra", "Cassandra for wide-column workloads."),
+        _seed_decision(6, "Adopt PostgreSQL", "PostgreSQL for ACID transactional semantics."),
     )
-    # First 200 chars are unrelated filler; the Cassandra-salient token
-    # sits at the tail, beyond the truncation cap, so it never reaches
-    # the BM25 index. Stays under MAX_APPROACH_LENGTH (5_000) so we
-    # exercise the curation, not the rejection branch.
-    filler = "x" * 2_000
-    approach = filler + " choose Cassandra for the new write path"
-    result = check_decision(store, approach)
+
+
+def _padded(tail: str, length: int) -> str:
+    """Text of exactly ``length`` characters that ends in ``tail`` after unrelated words."""
+    return ("pineapple logistics " * length)[: length - len(tail) - 1] + " " + tail
+
+
+@pytest.mark.parametrize("length", [240, MAX_APPROACH_LENGTH])
+def test_word_at_the_end_of_a_long_approach_is_searched(length: int) -> None:
+    approach = _padded("Cassandra", length)
+    assert len(approach) == length
+    result = check_decision(_database_store(), approach)
     assert result.error is None
-    ids = [hit.id for hit in result.related_decisions]
-    assert "decision-005" not in ids
+    assert [hit.id for hit in result.related_decisions] == ["decision-005"]
+
+
+@pytest.mark.parametrize("length", [240, MAX_CONTEXT_LENGTH])
+def test_context_after_a_long_approach_is_searched(length: int) -> None:
+    approach = _padded("harvest", MAX_APPROACH_LENGTH)
+    result = check_decision(_database_store(), approach, context=_padded("Cassandra", length))
+    assert result.error is None
+    assert [hit.id for hit in result.related_decisions] == ["decision-005"]
+
+
+def test_head_of_the_approach_counts_twice() -> None:
+    filler = _padded("harvest", 150)
+    store = _database_store()
+    head = check_decision(store, f"Cassandra {filler}").related_decisions[0]
+    tail = check_decision(store, f"{filler} Cassandra").related_decisions[0]
+    assert head.score == pytest.approx(2 * tail.score, abs=0.01)
 
 
 def test_assessment_embedding_sourced_top_hit_not_labeled_bm25() -> None:

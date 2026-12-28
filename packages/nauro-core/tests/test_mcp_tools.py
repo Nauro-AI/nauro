@@ -1,7 +1,7 @@
 """Tests for the centralized MCP tool registry."""
 
 import pytest
-from nauro_core.constants import MCP_INSTRUCTIONS_STATIC
+from nauro_core.constants import MAX_APPROACH_LENGTH, MAX_CONTEXT_LENGTH, MCP_INSTRUCTIONS_STATIC
 from nauro_core.instructions import (
     MAX_INLINE_PROJECTS,
     WELCOME_NO_PROJECT,
@@ -141,6 +141,14 @@ class TestLookup:
         would leave "the call commits" pointing at nothing."""
         composed = f"before `propose_decision`: {APPROVAL_BEFORE_PROPOSE}"
         assert composed in get_tool_spec("check_decision")["description"]
+
+    def test_check_decision_states_what_is_searched_in_its_help_paragraph(self) -> None:
+        help_paragraph = get_tool_spec("check_decision")["description"].split("\n\n", 1)[0]
+        assert MAX_APPROACH_LENGTH == MAX_CONTEXT_LENGTH == 5_000
+        assert (
+            "Searches the whole approach and context, up to 5,000 characters each."
+            in help_paragraph
+        )
 
     def test_flag_question_carries_resolution_verification_contract(self) -> None:
         description = get_tool_spec("flag_question")["description"]

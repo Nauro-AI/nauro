@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any, TypedDict
 
 from nauro_core.constants import (
+    MAX_APPROACH_LENGTH,
     MAX_BRIEF_BYTES,
     POINTER_PREFIX_BY_KIND,
     STACK_DOC_CHAR_LIMIT,
@@ -281,7 +282,9 @@ CHECK_DECISION: ToolSpec = {
     "description": (
         "Check whether a proposed approach overlaps with existing decisions "
         "WITHOUT writing anything. Returns related decisions via BM25 "
-        "keyword retrieval and a deterministic assessment string.\n"
+        "keyword retrieval and a deterministic assessment string. "
+        "Searches the whole approach and context, "
+        f"up to {MAX_APPROACH_LENGTH:,} characters each.\n"
         "\n"
         f"This tool does NOT judge conflicts. {GET_DECISION_BEFORE_PROPOSING}\n"
         "\n"

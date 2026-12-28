@@ -69,14 +69,11 @@ def check_decision(
     if not decisions:
         return CheckDecisionResult(assessment=NO_DECISIONS_TO_CHECK)
 
-    # The BM25 input envelope is fixed for byte-parity across surfaces:
-    # title-style head (capped at 100) joined to the full approach + context
-    # (capped at 200). The bm25s tokenizer is order-insensitive, but the
-    # 100/200 cap shapes which tokens reach the index — the
-    # ``pseudo_proposal`` truncation locks the same retrieval surface.
+    # The approach and context are searched in full. The first 100 characters
+    # of the approach, its title-like head, count twice.
     approach_head = proposed_approach[:100]
     body_text = proposed_approach + (f" {context}" if context else "")
-    query_text = f"{approach_head}. {body_text[:200]}"
+    query_text = f"{approach_head}. {body_text}"
     hits = union_retrieve(
         decisions,
         query_text,

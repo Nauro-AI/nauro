@@ -261,7 +261,7 @@ def regime_query(d: Decision, regime: str) -> str:
 
 def production_envelope(approach: str) -> str:
     """check_decision's exact query construction (first 100 chars doubled)."""
-    return f"{approach[:100]}. {approach[:200]}"
+    return f"{approach[:100]}. {approach}"
 
 
 # ---------------------------------------------------------------------------
