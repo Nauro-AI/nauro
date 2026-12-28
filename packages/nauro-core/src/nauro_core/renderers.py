@@ -302,7 +302,9 @@ def _list_decisions_body(result: dict, prologue: _EnvelopePrologue) -> str:
         return prologue.guidance_text or "No decisions recorded yet."
 
     lines: list[str] = []
-    lines.append(f"Decisions ({total} total):")
+    # Without a total, only the number of listed decisions is known.
+    counted = "total" if "total" in result else "shown"
+    lines.append(f"Decisions ({total} {counted}):")
     lines.append("")
 
     for d in decisions:
