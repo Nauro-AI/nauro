@@ -156,7 +156,7 @@ Permission to read decisions is not approval to run anything. You can ask for a 
 
 Before anything runs, you get one plan with the expected result, its source and every command, input and write, and what happens to the scratch directory. Check that:
 
-- both commits are the ones you mean, and you would run the code on both sides yourself, including everything the build and test commands start. If so, say that you trust all of it when you approve
+- every commit in the plan is the one you mean, and you would run the code from each yourself, a proposed fix included, with everything the build and test commands start from it. If so, say that you trust all of it when you approve
 - the expected result comes from a requirement you agree with, not from what the code prints
 - the paths, network use and anything outside the scratch directory are acceptable
 
