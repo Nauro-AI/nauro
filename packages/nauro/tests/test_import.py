@@ -2305,12 +2305,11 @@ def test_import_cli_skips_status_lines_below_the_title(tmp_path: Path, monkeypat
         ("**Status:** Superseded in part by ADR-0003", "superseded"),
         ("**Status:** Superceded by ADR-0003", "superseded"),
         ("**Date:** 2024-01-10\n**Status:** Rejected", "rejected"),
-        ("**Date**: 2024-01-10\n\n**Status**: Rejected", "rejected"),
+        ("**Date**: 2024-01-10\n**Status**: Rejected", "rejected"),
         ("- Deciders:\n  - Ana\n- **Status:** Rejected", "rejected"),
         ("- Status:\n- **Status:** Rejected", "rejected"),
         ("**Date:** 2024-01-10 <!-- day -->\n**Status:** Rejected", "rejected"),
         ("**Status:** Rejected <!-- or accepted -->", "rejected"),
-        ("**Status:** Rejected\n- Status:", "rejected"),
     ],
 )
 def test_import_skips_status_line_below_the_title(
@@ -2334,28 +2333,37 @@ def test_import_skips_status_line_below_the_title(
 @pytest.mark.parametrize(
     "content",
     [
-        "# T\n\nThe old service was slow.\n\n**Status:** Rejected\n",
-        "# T\n\n**Example** response from the old service.\n\n**Status:** Rejected\n",
-        "# T\n\n**Unclosed: bold text\n\n**Status:** Rejected\n",
-        "# T\n\n## Context\n\n**Status:** Rejected\n",
+        "# T\n\nThe old service was slow.\n**Status:** Rejected\n",
+        "# T\n\n**Example** response from the old service.\n**Status:** Rejected\n",
+        "# T\n\n**Unclosed bold label:\n**Status:** Rejected\n",
+        "# T\n\n## Context\n**Status:** Rejected\n",
         "# T\n\n- Related: ADR-0003\n  - **Status:** Rejected\n",
         "# T\n\n    **Status:** Rejected\n",
         "```md\n# Example\n\n**Status:** Rejected\n```\n\n# T\n",
         "# T\n\n```md\n**Status:** Rejected\n```\n",
         "# T\n\n**Status:** Rejected\n\n## Status\n\nAccepted\n",
         "---\nstatus: accepted\n---\n\n# T\n\n**Status:** Rejected\n",
-        "# T\n\n- Status: Accepted\n\n**Status:** Rejected\n",
         "# T\n\n- **Status:** Rejected\n- Status: Accepted\n",
         "# T\n\n**Status:** Rejected\n- Status: Accepted\n",
-        "# T\n\n**Status:** Accepted\n- Status: Rejected\n",
+        "# T\n\n**Status:** Rejected\n- Status:\n",
+        "# T\n\n**Date**: 2024-01-10\n\n**Status**: Rejected\n",
         "# T\n\n**Status:** Rejected\n**Status:** Rejected\n",
         "# T\n\n**Status:** Accepted\n\n* * *\n\n**Previous decision:** [Use MySQL](0002.md)\n\n"
         "- Status: Superseded by this ADR\n",
         "# T\n\n**Status:** Accepted\n\n**Previous decision:** [Use MySQL](0002.md)\n\n"
         "- Status: Superseded by this ADR\n",
+        "# T\n\n**Previous decision:** [Use MySQL](0002.md)\n\n- Status: Superseded by this ADR\n\n"
+        "---\n\n**Status:** Accepted\n",
+        "# T\n\n**Status:**\n- Accepted\n\n**Previous decision:** [Use MySQL](0002.md)\n\n"
+        "- Status: Superseded by this ADR\n",
+        "# T\n\n**Decision status:** Accepted\n\n**Previous decision:** [Use MySQL](0002.md)\n\n"
+        "- Status: Superseded by this ADR\n",
+        "# T\n\n**Previous decision:** [Use MySQL](0002.md)\n- Status: Superseded by this ADR\n\n"
+        "**Status:** Accepted\n",
         "# T\n\n**Date:** 2025-10-02 <!--\n**Status:** Rejected\n-->\n**Status:** Accepted\n",
         "# T\n\n**Status:** Rejected | **Status:** Accepted\n--- | ---\nMySQL | PostgreSQL\n",
         "# T\n\n**Example:** The old gateway returned this header:\n\nStatus: Rejected\n",
+        "# T\n\n**Example:** The old gateway returned this header:\nStatus: Rejected\n",
         "# T\n\n**Status:** Rejected | Accepted\n",
     ],
 )

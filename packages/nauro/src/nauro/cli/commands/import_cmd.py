@@ -7,6 +7,7 @@ v1 supports two import sources:
 
 import enum
 import re
+from itertools import dropwhile, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -512,23 +513,26 @@ def _has_bold_label(line: str) -> bool:
 
 
 def _extract_status_line(body: str) -> str:
-    """Read the only ``Status:`` line among the list items and bold labels below the title.
-    An unmarked line counts only directly below the title."""
-    status = ""
-    for index, line in enumerate(filter(str.strip, _lines_below_title(body))):
+    """Read the only ``Status:`` line in the block of list items or bold labels below the title.
+    An unmarked line counts only as the first line, and a list below a label gives no status."""
+    lines = dropwhile(lambda line: not line.strip(), _lines_below_title(body))
+    block = list(takewhile(str.strip, lines))
+    bullets = ("* ", "- ")
+    values = []
+    for index, line in enumerate(block):
+        is_item = line.lstrip().startswith(bullets)
+        if is_item and not block[0].lstrip().startswith(bullets):
+            return ""
         if "|" in line or line.rfind("<!--") > line.rfind("-->"):
             break
-        item = line[2:].lstrip() if line.startswith(("* ", "- ")) else line
-        text = item.replace("**", "")
-        is_marked = line.startswith(("* ", "- ", "**"))
+        text = (line[2:].lstrip() if line.startswith(bullets) else line).replace("**", "")
+        is_marked = line.startswith((*bullets, "**"))
         if text.lower().startswith("status:") and (is_marked or index == 0):
-            value = text[len("status:") :].strip()
-            if value and status:
-                return ""
-            status = status or value
-        elif not (_has_bold_label(line) or line.lstrip().startswith(("* ", "- "))):
+            values.append(text[len("status:") :].strip())
+        elif not (is_item or _has_bold_label(line)):
             break
-    return status
+    found = [value for value in values if value]
+    return found[0] if len(found) == 1 else ""
 
 
 def _extract_adr_status(content: str) -> str:
