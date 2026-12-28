@@ -514,10 +514,10 @@ def _has_bold_label(line: str) -> bool:
 
 def _extract_status_line(body: str) -> str:
     """Read the ``Status:`` line in the first block of list items or bold labels below the title.
-    There is none if a list follows a label, or if two status lines precede the next heading."""
+    Gives none if a list follows a first-line label or two status lines precede the next heading."""
     lines = _lines_below_title(body)
-    above_heading = takewhile(lambda line: not line.startswith(("# ", "## ", "### ")), lines)
-    labels = [line.replace("**", "").strip().lstrip("*- ").lower() for line in above_heading]
+    intro = takewhile(lambda line: not line.expandtabs().startswith(("# ", "## ", "### ")), lines)
+    labels = [" ".join(line.replace("**", "").split()).lstrip("*- ").lower() for line in intro]
     if sum(label.startswith("status:") and label != "status:" for label in labels) > 1:
         return ""
     block = list(takewhile(str.strip, dropwhile(lambda line: not line.strip(), lines)))

@@ -2312,6 +2312,8 @@ def test_import_cli_skips_status_lines_below_the_title(tmp_path: Path, monkeypat
         ("**Date:** 2024-01-10 <!-- day -->\n**Status:** Rejected", "rejected"),
         ("**Status:** Rejected <!-- or accepted -->", "rejected"),
         ("**Status:** Rejected\n\n## Rollout\n\n**Status:** Done", "rejected"),
+        ("**Status:** Superseded by ADR-0004\n\n##\tMigration\n\n**Status:** Done", "superseded"),
+        ("**Status:** Rejected\n\n**Status:** ", "rejected"),
     ],
 )
 def test_import_skips_status_line_below_the_title(
@@ -2364,6 +2366,7 @@ def test_import_skips_status_line_below_the_title(
         "**Status:** Accepted\n",
         "# T\n\n- **Status:** Rejected on 2024-01-10\n\n"
         "- **Status:** Accepted on 2024-02-01 after review of the migration plan\n",
+        "# T\n\n- **Status:** Rejected on 2024-01-10\n- \t**Status:** Accepted on 2024-02-01\n",
         "# T\n\n**Status:** Superseded by ADR-0004\n\n"
         "**Related decision:** [Use Redis](0003.md)\n\n- Status: Accepted\n",
         "# T\n\n**Status:** Rejected\n\nReopened in May.\n\n  - Status: Accepted | [Notes](n.md)\n",
