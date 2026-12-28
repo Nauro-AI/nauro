@@ -2364,8 +2364,8 @@ def test_import_skips_status_line_below_the_title(
         "**Status:** Accepted\n",
         "# T\n\n- **Status:** Rejected on 2024-01-10\n\n"
         "- **Status:** Accepted on 2024-02-01 after review of the migration plan\n",
-        "# T\n\n**Status:** Superseded by ADR-0004\n\n**Related decision:** [Use Redis](0003.md)\n\n"
-        "- Status: Accepted\n",
+        "# T\n\n**Status:** Superseded by ADR-0004\n\n"
+        "**Related decision:** [Use Redis](0003.md)\n\n- Status: Accepted\n",
         "# T\n\n**Status:** Rejected\n\nReopened in May.\n\n  - Status: Accepted | [Notes](n.md)\n",
         "# T\n\n**Date:** 2025-10-02 <!--\n**Status:** Rejected\n-->\n**Status:** Accepted\n",
         "# T\n\n**Date:** 2025-10-02 <!--\n**Status:** Rejected\n-->\n",
