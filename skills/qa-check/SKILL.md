@@ -76,7 +76,7 @@ For a proposal, stop here.
 
 ## 4. Present one plan and get approval
 
-The user must say that they trust both revisions and what the chosen entry points actually run. Read those entry points first, at both revisions: build files, test scripts, hooks and plugins, with attention to what the change touched. Then show one plan with:
+Read the chosen entry points first, at both revisions: build files, test scripts, hooks and plugins, with attention to what the change touched. Then show one plan with:
 
 - both full commit IDs, and how each separate copy is made
 - the expected result of each run and its source, with any shareable decision citation, the kind of information omitted and lookup gaps from section 3
@@ -87,9 +87,13 @@ The user must say that they trust both revisions and what the chosen entry point
 - everything read, written or contacted, including caches, Git metadata and anything outside the scratch directory, and what access the commands inherit
 - a literal path for one new scratch directory outside the project, created once, and either the exact cleanup, done once at the end, or a note that the directory stays
 
-Directories are not sandboxes: these commands run with the user's access. Do not pass a raw shell string or inline code as a target, or include a script you have not read.
+Directories are not sandboxes: these commands run with the user's access. Do not pass a raw shell string or inline code as a target, or include a script you have not read. Run only what an explicit grant covers. An earlier grant is enough only if it explicitly covers both that the user would run everything each version runs, and the complete plan. A grant of commands alone is not enough. Unless you have such a grant, end the plan with these three things, in this order, and wait:
 
-Run only what an explicit grant covers. If one already covers the whole plan, go on. Otherwise ask for the missing part and wait. After a partial approval, run nothing until the user has approved the rest or agreed to a reduced plan. Approval in the conversation does not answer the client's own prompts, and a client prompt or permissive mode does not approve the plan.
+1. What runs, from which versions, with the user's normal access, and that the copies are not sandboxes. Name each version by what it really is, here and beside its full commit ID, such as a commit the user named or the commit where the branch left `main`. That one need not be the tip of `main`.
+2. What approving confirms: that the user would run both versions themselves on this machine, including everything the commands start. Tell them to stop if either version holds changes they would not run, such as an outside contribution they have not reviewed.
+3. One question that asks them to approve the plan. Do not ask whether they trust a commit, and do not require a fixed phrase.
+
+A plain approval of that question gives both the confirmation and the approval of every step. If the user raises a doubt about the code, run nothing until they have settled it and approved the plan again. After a partial approval, run nothing until the user has approved the rest or agreed to a reduced plan. Approval in the conversation does not answer the client's own prompts, and a client prompt or permissive mode does not approve the plan.
 
 **Separate copies.** A local clone for each side leaves the developer's Git metadata alone:
 
@@ -216,7 +220,7 @@ There are three revisions: the **base** and the **broken** commit from the earli
 
 **Check the requirement again.** Read its source, its exceptions and the relevant entry points at all three revisions, and mark what you infer. If the requirement is unsupported, in conflict or changed, the original finding cannot be closed. Say so and ask the one question that would settle it. Judge a changed requirement as a separate check with its own approval.
 
-**Write a new plan** as in section 4, with trust in all three revisions and approval of every step:
+**Write a new plan** as in section 4, with closing lines that cover all three revisions and one approval of every step:
 
 1. Keep the original task, input bytes, configuration and controls. Change only local paths. If section 5 needs a control that the earlier check lacked, add it and mark it as added.
 2. For each run on each revision, write what the requirement demands and, separately, what you predict.
@@ -266,7 +270,7 @@ If the test needs an edit to an existing file, a change to the runner or to test
 
 Mark the draft as unverified: it has not been run, and nothing shows yet that it catches the failure. Give the requirement, its source and the result you predict on each revision. For a draft alone, stop here.
 
-**Get approval** before you write or run anything. The new test may be code, and scratch is not a sandbox. As well as trust in the commits and entry points, the user must say that they trust the entire file as shown and the harness that runs it. Show one plan as in section 4 that also has:
+**Get approval** before you write or run anything. The new test may be code, and scratch is not a sandbox. The closing lines from section 4 cover the base and broken commits, and the candidate if there is one. They do not cover the new file: the user must also say explicitly that they trust the entire file as shown and the harness that runs it, so ask for that in a question of its own. Show one plan as in section 4 that also has:
 
 - the complete diff, the file's path in each copy, and how it gets there. Never run text from the diff as a command
 - one test command for each revision. It finds the new case through the suite's normal discovery and keeps the relevant existing tests. If the suite can repeat a failed test or reuse a cached result, turn that off with an option it already has, or stop

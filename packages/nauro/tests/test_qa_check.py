@@ -535,3 +535,15 @@ def test_skill_runs_only_when_named() -> None:
     codex = yaml.safe_load((SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8"))
     assert codex["policy"] == {"allow_implicit_invocation": False}
     assert "dependencies" not in codex
+
+
+def test_the_plan_ends_with_one_approval_that_covers_trust() -> None:
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    section = skill.split("\n## 4. ", 1)[1].split("\n## 5. ", 1)[0]
+    assert "trust both" not in section and "must say that they trust" not in section
+    confirms, question, approval = (
+        section.index("What approving confirms: that the user would run both versions themselves"),
+        section.index("One question that asks them to approve the plan."),
+        section.index("A plain approval of that question gives both the confirmation"),
+    )
+    assert confirms < question < approval

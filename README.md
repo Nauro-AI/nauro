@@ -96,7 +96,7 @@ Restart Claude Code on your branch. For Codex, substitute `$qa-check`.
 
 `qa-check` doesn't retrieve decisions automatically. Include the rule you care about, such as "Budgets still reset on payday, even when a new month starts."
 
-Review the proposed command-line check. It compares your commit to its merge base with local `main`, excluding uncommitted changes. Commands run with your permissions. If you trust both commits and what the commands run, say so and explicitly approve the plan.
+Review the proposed command-line check. It compares your commit to its merge base with local `main`, excluding uncommitted changes. Commands run with your permissions. If you'd run both versions yourself, say you trust them, commands included, and explicitly approve the plan.
 
 [QA guide](docs/qa-check.md#ask) | [Install without a Nauro project](docs/qa-check.md#install-the-skill)
 
