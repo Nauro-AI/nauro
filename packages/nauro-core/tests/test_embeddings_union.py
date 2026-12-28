@@ -186,3 +186,27 @@ class TestEmbeddingPool:
             top_k=2,
         )
         assert pool[0] == 1
+
+    @pytest.mark.parametrize("character", ["\udce9", "\ud800"], ids=["escaped-byte", "surrogate"])
+    def test_query_with_a_character_the_model_refuses_is_still_searched(
+        self, monkeypatch, character
+    ):
+        class StrictModel(StubEmbeddingModel):
+            def encode(self, texts):
+                for text in texts:
+                    text.encode("utf-8")
+                return super().encode(texts)
+
+        stub = StrictModel(
+            vectors={"Identity tokens": [1.0, 0.0], "session caching": [1.0, 0.0]},
+            default=[0.0, 1.0],
+        )
+        monkeypatch.setattr(embeddings_mod, "_get_model", lambda: stub)
+        query = f"caf{character} session caching"
+
+        union = union_retrieve(DECISIONS, query, use_embeddings=True)
+
+        assert embeddings_mod.embedding_pool(DECISIONS, query, top_k=1) == [4]
+        keyword_hits = bm25_retrieve(DECISIONS, query)
+        assert union[: len(keyword_hits)] == keyword_hits
+        assert 4 in [hit["number"] for hit in union[len(keyword_hits) :]]
