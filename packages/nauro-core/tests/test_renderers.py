@@ -708,6 +708,31 @@ class TestRenderListDecisions:
         text = render_list_decisions(result)
         assert "truncated" in text.lower() or "more" in text.lower() or "100" in text
 
+    def test_without_total_the_header_counts_shown_decisions(self):
+        result = {
+            "store": "local",
+            "decisions": [
+                {"number": 2, "title": "Use PostgreSQL", "status": "active"},
+                {"number": 1, "title": "Initial setup", "status": "active"},
+            ],
+        }
+        lines = render_list_decisions(result).split("\n")
+        assert lines[0] == "Decisions (2 shown):"
+
+    def test_with_total_the_header_and_footer_name_the_total(self):
+        result = {
+            "store": "remote",
+            "decisions": [
+                {"number": n, "title": f"Decision {n}", "status": "active"}
+                for n in range(100, 80, -1)
+            ],
+            "total": 100,
+            "truncated": True,
+        }
+        lines = render_list_decisions(result).split("\n")
+        assert lines[0] == "Decisions (100 total):"
+        assert lines[-1].startswith("Showing 20 of 100 decisions")
+
     def test_long_title_renders(self):
         long_title = "Very long decision title " * 10
         result = {
