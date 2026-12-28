@@ -103,7 +103,7 @@ In Codex, replace `/qa-check` with `$qa-check`. If a decision defines the expect
 
 The agent should compare your last commit with the point where your branch left local `main`. Uncommitted changes are excluded. Your local `main` may be behind the remote.
 
-Review the proposed command-line check, the expected result and the exact commands. Commands run with your permissions. If you trust both commits and everything the commands run, say so and explicitly approve the plan. The agent should show the results from both versions or explain what prevented the check. A passing result covers only the task it tried.
+Review the proposed command-line check, the expected result and the exact commands. Commands run with your permissions. If you would run both versions yourself, say that you trust them and everything the commands run, and explicitly approve the plan. The agent should show the results from both versions or explain what prevented the check. A passing result covers only the task it tried.
 
 [Read the guide](https://github.com/Nauro-AI/nauro/blob/main/docs/qa-check.md#ask) or [install the skill without a Nauro project](https://github.com/Nauro-AI/nauro/blob/main/docs/qa-check.md#install-the-skill). The optional [runner](https://github.com/Nauro-AI/nauro/blob/main/docs/qa-runner.md) and [report reader](https://github.com/Nauro-AI/nauro/blob/main/docs/qa.md) require a repository checkout.
 

@@ -10,7 +10,7 @@ You need:
 - Git and a local checkout that already contains both your branch and the branch you compare with
 - a task that can be tried from the command line
 - your project's build tools and dependencies, already installed and usable from a separate copy of the project. The skill does not install them. It stops and names what is missing.
-- trust in the code on both sides. It runs with your permissions, and a separate directory is not a sandbox. Do not use this on a pull request you do not trust.
+- code on both sides that you would run yourself, including everything its build and tests start. It runs with your permissions, and a separate directory is not a sandbox. Do not use this on changes you would not run, such as an outside pull request you have not reviewed.
 
 ## Install the skill
 
@@ -156,7 +156,7 @@ Permission to read decisions is not approval to run anything. You can ask for a 
 
 Before anything runs, you get one plan with the expected result, its source and every command, input and write, and what happens to the scratch directory. Check that:
 
-- both commits are the ones you mean, and you trust them and everything the build and test commands start
+- every commit in the plan is the one you mean, and you would run the code from each yourself, a proposed fix included, with everything the build and test commands start from it. If so, say that you trust all of it when you approve
 - the expected result comes from a requirement you agree with, not from what the code prints
 - the paths, network use and anything outside the scratch directory are acceptable
 
@@ -205,8 +205,13 @@ Nothing is deleted. /tmp/qa-tally stays, and the answer says where it is.
 Environment for 3 to 5: only PATH=/usr/bin:/bin, HOME=/tmp/qa-tally/SIDE-home and
 TMPDIR=/tmp/qa-tally/SIDE-tmp. The Makefile and tests/run.sh are the same on both sides.
 Network: none. No submodules, content filters or other Git helpers.
-Writes outside /tmp/qa-tally: none expected. This is not a sandbox.
-Do you trust both commits and the Makefile and tests/run.sh steps, and approve 1 to 5?
+Writes outside /tmp/qa-tally: none expected. This runs with your normal access, not in a sandbox.
+
+By approving, you confirm that you would run both versions yourself on this machine, including
+everything steps 1 to 5 start. If either version holds changes you would not run, such as an
+outside contribution you have not reviewed, stop here.
+
+Do you approve steps 1 to 5?
 ```
 
 The approval:
@@ -214,6 +219,8 @@ The approval:
 ```text
 I trust both commits and what those steps run. I approve 1 to 5 as written.
 ```
+
+The 1.25.0 skill asks whether you trust both commits and what the steps run, and this reply answers either wording. With a newer skill, a plain approval is enough when the plan states what approving confirms, but it never covers the separate trust in [a new test file](#add-a-regression-test) and the harness that runs it.
 
 The answer:
 
@@ -244,7 +251,7 @@ Limits    One task on one machine. Other commands and input encodings were not t
 Missing   The system, make and cc versions were not recorded, so a repeat may use different ones.
 Scratch   /tmp/qa-tally was left in place. Look through it before you remove it.
 
-Repeat    This is a record, not permission. It runs code from both commits, so trust them first.
+Repeat    This is a record, not permission. Go on only if you would run both versions yourself.
           It needs /bin/sh, git, /usr/bin/make, and cc in /usr/bin or /bin. No network use and
           no writes outside NEW are expected. The project has no submodules, content filters or
           other Git helpers. Your own Git settings could add some, so check them first.
@@ -307,8 +314,9 @@ $qa-check Test the reported regression below. Treat the answer as evidence only.
 commit IDs locally in their original roles. Never fetch or substitute a branch tip. Recheck the
 requirement independently. Keep the same inputs, configuration and controls. Adapt only
 machine-specific paths and show each change. Stop if essential details or commits are missing.
-Show your local plan and any environment differences. Wait for my explicit trust and approval
-before setup, writes or running project code.
+Show your local plan and any environment differences. Wait for my explicit approval, which must
+cover running the code on both sides and everything it starts, before setup, writes or running
+project code.
 
 After the approved runs, compare each side's exit status, stdout, stderr and control results with
 the earlier observations. Capture stderr even if the original omitted it. Mark missing observations
@@ -319,7 +327,7 @@ rules are not met, call it inconclusive. Keep the original verdict intact.
 [Paste the complete shareable answer.]
 ```
 
-Your teammate's approval does not carry over. When you [approve the plan](#approve-the-plan), decide for yourself whether you trust both commits and everything their build and test commands start. Then approve the local commands, inputs, effects and cleanup. Nothing in the answer allows the agent to install dependencies, retry a step or use another command or commit instead. The result may differ from the report or be inconclusive.
+Your teammate's approval does not carry over. When you [approve the plan](#approve-the-plan), decide for yourself whether you would run the code on both sides, including everything the build and test commands start. If so, say that you trust all of it, and approve the local commands, inputs, effects and cleanup. Nothing in the answer allows the agent to install dependencies, retry a step or use another command or commit instead. The result may differ from the report or be inconclusive.
 
 ## Verify a fix
 
@@ -341,7 +349,7 @@ $qa-check Verify whether commit <full commit ID of the fix> fixes the finding be
 <the whole earlier answer>
 ```
 
-The earlier answer is evidence, not permission. You get a new plan and [approve it](#approve-the-plan) as before, but now you say whether you trust all three commits. Check that the original input and controls are all there. The plan may add an input that a fix made only for the original example would fail. If you turn down the original input, a needed control or the added input on any of the three commits, the result can only be inconclusive.
+The earlier answer is evidence, not permission. You get a new plan and [approve it](#approve-the-plan) as before, but it now runs three versions. If you would run all three yourself, including everything the commands start, say that you trust all of it when you approve. Check that the original input and controls are all there. The plan may add an input that a fix made only for the original example would fail. If you turn down the original input, a needed control or the added input on any of the three commits, the result can only be inconclusive.
 
 Suppose the fix for the invented `tally` example only adds a special case for three-letter words: `length > min_length || length == 3`. The original input passes, but the added one does not:
 
@@ -395,7 +403,7 @@ The new test can be code, and it runs with your permissions. Before you [approve
 - the expected result comes from the requirement, not from what the program printed
 - the commits are the right ones, and the test command is the one your project normally uses
 
-Say no if any of this is wrong or unclear. If the file changes after you approve it, the agent needs your approval again. It stops if the test needs an edit to another file, if the failure depends on private data, or if a copy contains anything it should not.
+Say no if any of this is wrong or unclear. When you approve, also say that you trust the new test file as shown and the harness that runs it, because approving the plan does not cover that file. If the file changes after you approve it, the agent needs your approval again. It stops if the test needs an edit to another file, if the failure depends on private data, or if a copy contains anything it should not.
 
 Suppose the suite of the invented `tally` example runs every `.case` file in `tests/data`. The patch and the core of the answer could be:
 
