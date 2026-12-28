@@ -72,7 +72,9 @@ def embedding_pool(
 
     corpus = [f"{d.title} {d.rationale}" for d in decisions]
     doc_vectors = model.encode(corpus)
-    query_vector = model.encode([query])[0]
+    # The tokenizer refuses lone surrogates, which stand in for undecodable input bytes.
+    encodable_query = query.encode("utf-8", "replace").decode("utf-8")
+    query_vector = model.encode([encodable_query])[0]
 
     doc_vectors = _l2_normalize(np.asarray(doc_vectors, dtype=np.float32))
     query_vector = _l2_normalize_vector(np.asarray(query_vector, dtype=np.float32))

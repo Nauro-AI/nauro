@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 import typer
-from nauro_core import MCP_INSTRUCTIONS_STATIC
+from nauro_core import MAX_APPROACH_LENGTH, MCP_INSTRUCTIONS_STATIC
 
 from nauro.cli._codex_hooks import _CODEX_HOOK_EVENTS
 from nauro.constants import DECISIONS_DIR
@@ -40,6 +40,9 @@ hook_app = typer.Typer(
 # sit in the low single digits. A floor here clears the weak tail and keeps
 # genuine conflicts. Final tuning against field evidence is deferred.
 RELEVANCE_FLOOR = 8.0
+
+# Prompt characters searched: the query length RELEVANCE_FLOOR is calibrated for.
+PROMPT_SEARCH_CHARS = 200
 
 # Corpus size the absolute RELEVANCE_FLOOR is calibrated for. Because BM25 IDF
 # (and thus the score scale) grows with corpus size, a fixed floor tuned for a
@@ -203,6 +206,12 @@ def _resolve_store_path(cwd: Path) -> Path | None:
     return resolution.store_path
 
 
+def _search_text(prompt: str) -> str:
+    """Return the start of ``prompt``, or all of it when it is over the kernel's
+    length limit, so that the kernel still refuses it."""
+    return prompt if len(prompt) > MAX_APPROACH_LENGTH else prompt[:PROMPT_SEARCH_CHARS]
+
+
 def _check(store_path: Path, prompt: str) -> list[dict]:
     """Run the check_decision kernel with the shared embeddings-flag resolution,
     reducing each hit to the fields the injection block needs; a kernel error
@@ -214,7 +223,7 @@ def _check(store_path: Path, prompt: str) -> list[dict]:
 
     result = check_decision(
         FilesystemStore(store_path),
-        prompt,
+        _search_text(prompt),
         use_embeddings=resolve_embeddings_flag(),
     )
     if result.error is not None:
@@ -479,7 +488,7 @@ def _generation_candidates(store, prompt: str) -> tuple[list[dict], int]:
 
     from nauro.store.config import resolve_embeddings_flag
 
-    result = check_decision(store, prompt, use_embeddings=resolve_embeddings_flag())
+    result = check_decision(store, _search_text(prompt), use_embeddings=resolve_embeddings_flag())
     if result.error is not None:
         raise ValueError("Generation guidance could not be rendered")
     hits = _related_hits(result)

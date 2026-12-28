@@ -27,6 +27,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from nauro_core.decision_model import format_decision
+from nauro_core.operations import InMemoryStore, check_decision
+
 from nauro.demo import DEMO_DECISIONS, create_demo_project
 
 SCRIPT = Path(__file__).resolve().parents[3] / "benchmarks" / "retrieval_bench.py"
@@ -115,6 +118,24 @@ def test_bench_smoke_on_demo_store(tmp_path: Path) -> None:
     assert expected_reverse > 0, "demo store lost its reverse-only consolidation fan"
     assert fingerprint["events_forward"] == expected_forward
     assert fingerprint["events_reverse_only"] == expected_reverse
+
+
+def test_production_envelope_is_the_query_check_decision_builds(monkeypatch) -> None:
+    queries: list[str] = []
+
+    def capture(decisions, query_text, **kwargs):
+        queries.append(query_text)
+        return []
+
+    # The package re-exports the function under the submodule's own name.
+    module = sys.modules["nauro_core.operations.check_decision"]
+    monkeypatch.setattr(module, "union_retrieve", capture)
+    store = InMemoryStore({f"{d.num:03d}-demo": format_decision(d) for d in DEMO_DECISIONS})
+    approach = "Reset every budget on the first of the month. " * 20
+
+    check_decision(store, approach)
+
+    assert queries == [_load_bench_module().production_envelope(approach)]
 
 
 def test_artifact_generator_roundtrip_invariant() -> None:

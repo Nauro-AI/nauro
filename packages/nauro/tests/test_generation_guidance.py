@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from nauro_core import operations
+from nauro_core import MAX_APPROACH_LENGTH, operations
 from typer.testing import CliRunner
 
 from nauro.cli.main import app
@@ -109,6 +109,28 @@ def test_generation_prompt_uses_verified_snapshot_and_scoped_dedup(connected, mo
     assert len(seen) == 1
     assert len(seen[0][0]) == 64
     assert seen[0][1] == [1]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "matches"),
+    [
+        ("Require durability barriers ".ljust(MAX_APPROACH_LENGTH, "x"), True),
+        ("Require durability barriers ".ljust(MAX_APPROACH_LENGTH + 1, "x"), False),
+        ("x" * 200 + " Require durability barriers", False),
+    ],
+    ids=["match-at-start", "over-the-limit", "match-after-character-200"],
+)
+def test_generation_prompt_searches_only_its_start(connected, monkeypatch, prompt, matches):
+    from nauro.cli.commands import hook
+
+    binding, _, _ = connected
+    monkeypatch.setattr(hook, "_resolve_store_path", lambda cwd: binding.store_path)
+    monkeypatch.setattr(hook, "_apply_floor", lambda hits, size: hits)
+    payload = json.dumps({"cwd": str(binding.store_path), "prompt": prompt})
+    result = CliRunner().invoke(app, ["hook", "user-prompt-submit"], input=payload)
+    assert result.exit_code == 0
+    assert ("Require durability barriers" in result.output) is matches
+    assert bool(result.output) is matches
 
 
 def test_hook_final_authority_failure_has_no_output_or_dedup(connected, monkeypatch):
