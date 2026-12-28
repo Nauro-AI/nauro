@@ -27,7 +27,7 @@ from nauro_core.constants import (
 from nauro_core.operations.results import DiffSinceLastSessionResult
 from nauro_core.operations.store import Store
 from nauro_core.parsing import _is_top_level_bullet
-from nauro_core.questions import truncate_entry_text
+from nauro_core.questions import _parse_resolved_prefix, truncate_entry_text
 
 # Success-path sentinels rendered when the adapter cannot supply a usable
 # (baseline, latest) pair. Exposed as module constants so adapters can
@@ -228,10 +228,18 @@ def _diff_stack(old: str, new: str) -> list[str]:
     return changes
 
 
+def _open_form(line: str) -> str | None:
+    """The question line without its ``[Resolved by Dn on date]`` part, or None if it has none."""
+    prefix, closing, rest = line.removeprefix("- [").partition("]")
+    if not closing or _parse_resolved_prefix(prefix) is None:
+        return None
+    return f"- {rest.removeprefix(' ')}"
+
+
 def _diff_questions(old: str, new: str) -> list[str]:
-    """Diff open-questions.md; each over-budget bullet is cut at ``QUESTION_ENTRY_CHAR_BUDGET``
-    chars with a retrieval pointer appended (``truncate_entry_text``, the L0/L1 question
-    projection's rule); in-budget bullets render byte-unchanged.
+    """Diff open-questions.md: new questions, then newly resolved ones, then removed ones.
+    An over-budget bullet is cut at ``QUESTION_ENTRY_CHAR_BUDGET`` chars with a retrieval
+    pointer (``truncate_entry_text``); in-budget bullets render byte-unchanged.
     """
     changes: list[str] = []
 
@@ -242,11 +250,14 @@ def _diff_questions(old: str, new: str) -> list[str]:
     new_qs = extract_questions(new)
 
     added = [q for q in new_qs if q not in old_qs]
-    removed = [q for q in old_qs if q not in new_qs]
+    resolved = [q for q in added if _open_form(q) is not None]
+    settled = {_open_form(q) for q in resolved}
+    removed = [q for q in old_qs if q not in new_qs and q not in settled]
 
     for q in added:
-        changes.append(truncate_entry_text(f"+ New question: {q.removeprefix('- ')}"))
-    for q in removed:
+        if q not in resolved:
+            changes.append(truncate_entry_text(f"+ New question: {q.removeprefix('- ')}"))
+    for q in resolved + removed:
         changes.append(truncate_entry_text(f"- Resolved/removed: {q.removeprefix('- ')}"))
 
     return changes

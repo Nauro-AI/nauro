@@ -408,3 +408,65 @@ def test_over_budget_removed_question_truncates_with_pointer() -> None:
         line for line in result.diff.split("\n") if line.lstrip().startswith("- Resolved/removed:")
     )
     assert bullet.rstrip().endswith(QUESTION_TRUNCATION_POINTER)
+
+
+# ── Questions resolved between the snapshots ──
+
+
+def _question_changes(old: list[str], new: list[str]) -> list[str]:
+    """The diff lines for open-questions.md when its bullets change from ``old`` to ``new``."""
+
+    def files(bullets: list[str]) -> dict[str, str]:
+        return {"open-questions.md": "\n".join(["# Open Questions", *bullets, ""])}
+
+    result = diff_since_last_session(
+        InMemoryStore(),
+        _snapshot(1, "2026-05-01T10:00:00+00:00", files(old)),
+        _snapshot(2, "2026-05-02T10:00:00+00:00", files(new)),
+    )
+    assert result.diff is not None
+    lines = (line.strip() for line in result.diff.split("\n"))
+    return [ln for ln in lines if ln.startswith(("+ New question:", "- Resolved/removed:"))]
+
+
+def test_question_resolved_between_snapshots_gets_one_line() -> None:
+    assert _question_changes(
+        ["- [Q1] Which database?"],
+        ["- [Resolved by D2 on 2026-05-02] [Q1] Which database?"],
+    ) == ["- Resolved/removed: [Resolved by D2 on 2026-05-02] [Q1] Which database?"]
+
+
+def test_question_asked_and_resolved_between_snapshots_is_not_new() -> None:
+    assert _question_changes(
+        [],
+        ["- [Resolved by D2 on 2026-05-02] [Q2] Which cache?"],
+    ) == ["- Resolved/removed: [Resolved by D2 on 2026-05-02] [Q2] Which cache?"]
+
+
+def test_question_resolved_in_both_snapshots_is_not_listed() -> None:
+    resolved = "- [Resolved by D2 on 2026-05-01] [Q1] Which database?"
+    assert _question_changes([resolved], [resolved, "- [Q2] Which cache?"]) == [
+        "+ New question: [Q2] Which cache?"
+    ]
+
+
+def test_resolved_lines_come_between_new_and_removed_questions() -> None:
+    assert _question_changes(
+        ["- [Q1] Dropped?", "- [Q2] Which cache?"],
+        [
+            "- [Resolved by D2 on 2026-05-02] [Q2] Which cache?",
+            "- [Q3] Which queue?",
+            "- [Resolved by Dana] asked for a review",
+        ],
+    ) == [
+        "+ New question: [Q3] Which queue?",
+        "+ New question: [Resolved by Dana] asked for a review",
+        "- Resolved/removed: [Resolved by D2 on 2026-05-02] [Q2] Which cache?",
+        "- Resolved/removed: [Q1] Dropped?",
+    ]
+
+
+def test_resolved_line_without_question_id_counts_as_resolved() -> None:
+    assert _question_changes([], ["- [Resolved by D2 on 2026-05-02] note"]) == [
+        "- Resolved/removed: [Resolved by D2 on 2026-05-02] note"
+    ]
