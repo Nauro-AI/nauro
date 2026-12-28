@@ -156,9 +156,17 @@ Permission to read decisions is not approval to run anything. You can ask for a 
 
 Before anything runs, you get one plan with the expected result, its source and every command, input and write, and what happens to the scratch directory. Check that:
 
-- every commit in the plan is the one you mean, and you would run the code from each yourself, a proposed fix included, with everything the build and test commands start from it. If so, say that you trust all of it when you approve
+- every commit in the plan is the one you mean, and you would run the code from each yourself, a proposed fix included, with everything the build and test commands start from it
 - the expected result comes from a requirement you agree with, not from what the code prints
 - the paths, network use and anything outside the scratch directory are acceptable
+
+Stop if you have doubts about the code, the commands or their effects. Ask for clarification or a revised plan before you approve.
+
+With the skill shipped in Nauro 1.24.0 or 1.25.0, say explicitly that you trust every version in the plan and everything its commands start, and that you approve the steps. Do the same if you don't know which copy you have, if the agent asks separately whether you trust the versions, or if the plan does not explain what approving confirms.
+
+With a newer skill, such as the one on this repository's `main` branch, a plain approval is enough when the plan ends with one approval question and explains that approving confirms you would run every version yourself on this machine, including everything the commands start.
+
+With any skill that supports it, running [a new regression test](#add-a-regression-test) also requires you to say explicitly that you trust the entire test file as shown and the harness that runs it.
 
 Approve it or ask for a changed plan. If you approve only part, nothing runs until you approve the rest or agree to a smaller plan. Your client may still ask about single commands. Answering those does not approve the plan, and approving the plan does not answer them. The agent may not retry a failed step or run a different command without asking you again.
 
@@ -220,7 +228,7 @@ The approval:
 I trust both commits and what those steps run. I approve 1 to 5 as written.
 ```
 
-The 1.25.0 skill asks whether you trust both commits and what the steps run, and this reply answers either wording. With a newer skill, a plain approval is enough when the plan states what approving confirms, but it never covers the separate trust in [a new test file](#add-a-regression-test) and the harness that runs it.
+This reply works with either form of the [approval question](#approve-the-plan).
 
 The answer:
 
@@ -327,7 +335,7 @@ rules are not met, call it inconclusive. Keep the original verdict intact.
 [Paste the complete shareable answer.]
 ```
 
-Your teammate's approval does not carry over. When you [approve the plan](#approve-the-plan), decide for yourself whether you would run the code on both sides, including everything the build and test commands start. If so, say that you trust all of it, and approve the local commands, inputs, effects and cleanup. Nothing in the answer allows the agent to install dependencies, retry a step or use another command or commit instead. The result may differ from the report or be inconclusive.
+Your teammate's approval does not carry over. When you [approve the plan](#approve-the-plan), decide for yourself whether you would run the code on both sides, including everything the build and test commands start. Follow those approval instructions for the local commands, inputs, effects and cleanup. Nothing in the answer allows the agent to install dependencies, retry a step or use another command or commit instead. The result may differ from the report or be inconclusive.
 
 ## Verify a fix
 
@@ -349,7 +357,7 @@ $qa-check Verify whether commit <full commit ID of the fix> fixes the finding be
 <the whole earlier answer>
 ```
 
-The earlier answer is evidence, not permission. You get a new plan and [approve it](#approve-the-plan) as before, but it now runs three versions. If you would run all three yourself, including everything the commands start, say that you trust all of it when you approve. Check that the original input and controls are all there. The plan may add an input that a fix made only for the original example would fail. If you turn down the original input, a needed control or the added input on any of the three commits, the result can only be inconclusive.
+The earlier answer is evidence, not permission. You get a new plan and [approve it](#approve-the-plan) as before, but it now runs three versions. Your approval must cover all three versions and everything their commands start. Check that the original input and controls are all there. The plan may add an input that a fix made only for the original example would fail. If you turn down the original input, a needed control or the added input on any of the three commits, the result can only be inconclusive.
 
 Suppose the fix for the invented `tally` example only adds a special case for three-letter words: `length > min_length || length == 3`. The original input passes, but the added one does not:
 
