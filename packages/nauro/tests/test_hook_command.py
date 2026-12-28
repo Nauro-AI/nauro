@@ -13,7 +13,7 @@ import io
 import json
 from pathlib import Path
 
-from nauro_core import MCP_INSTRUCTIONS_STATIC
+from nauro_core import MAX_APPROACH_LENGTH, MCP_INSTRUCTIONS_STATIC
 from nauro_core.decision_model import Decision, format_decision
 from typer.testing import CliRunner
 
@@ -308,6 +308,45 @@ def test_oversize_prompt_exits_zero_empty(tmp_path: Path):
     result = _invoke({"prompt": "x" * 50_000, "cwd": str(repo), "session_id": "s1"})
     assert result.exit_code == 0
     assert result.output == ""
+
+
+_LONG_PROMPT_HEAD = "should we adopt postgres as the primary datastore for the service "
+
+
+def _make_database_project(tmp_path: Path) -> Path:
+    repo, store_path = _make_project(tmp_path)
+    for num, name in ((12, "postgres"), (13, "cassandra")):
+        _write_decision(
+            store_path,
+            num=num,
+            title=f"adopt {name} as the primary datastore",
+            rationale=f"{name} chosen for the {name} operational tooling",
+        )
+    return repo
+
+
+def test_words_after_character_200_do_not_change_the_result(tmp_path: Path):
+    repo = _make_database_project(tmp_path)
+    head = _LONG_PROMPT_HEAD.ljust(200, "x")
+    tail = " cassandra billing authentication caching subsystem" * 20
+
+    short = _invoke({"prompt": head, "cwd": str(repo), "session_id": "short"})
+    long = _invoke({"prompt": head + tail, "cwd": str(repo), "session_id": "long"})
+
+    assert "D012" in short.output
+    assert long.output == short.output
+
+
+def test_oversize_prompt_with_a_matching_start_stays_silent(tmp_path: Path):
+    repo = _make_database_project(tmp_path)
+    at_limit = _LONG_PROMPT_HEAD.ljust(MAX_APPROACH_LENGTH, "x")
+
+    accepted = _invoke({"prompt": at_limit, "cwd": str(repo), "session_id": "at-limit"})
+    refused = _invoke({"prompt": at_limit + "x", "cwd": str(repo), "session_id": "over"})
+
+    assert "D012" in accepted.output
+    assert refused.exit_code == 0
+    assert refused.output == ""
 
 
 # ── the success envelope ───────────────────────────────────────────────────────
