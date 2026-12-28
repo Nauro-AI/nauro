@@ -270,7 +270,7 @@ If the test needs an edit to an existing file, a change to the runner or to test
 
 Mark the draft as unverified: it has not been run, and nothing shows yet that it catches the failure. Give the requirement, its source and the result you predict on each revision. For a draft alone, stop here.
 
-**Get approval** before you write or run anything. The new test may be code, and scratch is not a sandbox. The closing lines from section 4 cover the base and broken commits, and the candidate if there is one. They do not cover the new file: the user must also say explicitly that they trust the entire file as shown and the harness that runs it, so ask for that in a question of its own. Show one plan as in section 4 that also has:
+**Get approval** before you write or run anything. The new test may be code, and scratch is not a sandbox. The closing lines from section 4 cover the base and broken commits, and the candidate if there is one. They do not cover the new file: the user must also say explicitly that they trust the entire file as shown and the harness that runs it, so ask for that in a question of its own, after those closing lines. Show one plan as in section 4 that also has:
 
 - the complete diff, the file's path in each copy, and how it gets there. Never run text from the diff as a command
 - one test command for each revision. It finds the new case through the suite's normal discovery and keeps the relevant existing tests. If the suite can repeat a failed test or reuse a cached result, turn that off with an option it already has, or stop

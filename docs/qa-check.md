@@ -205,7 +205,7 @@ Nothing is deleted. /tmp/qa-tally stays, and the answer says where it is.
 Environment for 3 to 5: only PATH=/usr/bin:/bin, HOME=/tmp/qa-tally/SIDE-home and
 TMPDIR=/tmp/qa-tally/SIDE-tmp. The Makefile and tests/run.sh are the same on both sides.
 Network: none. No submodules, content filters or other Git helpers.
-Writes outside /tmp/qa-tally: none expected. This is not a sandbox.
+Writes outside /tmp/qa-tally: none expected. This runs with your normal access, not in a sandbox.
 
 By approving, you confirm that you would run both versions yourself on this machine, including
 everything steps 1 to 5 start. If either version holds changes you would not run, such as an
@@ -403,7 +403,7 @@ The new test can be code, and it runs with your permissions. Before you [approve
 - the expected result comes from the requirement, not from what the program printed
 - the commits are the right ones, and the test command is the one your project normally uses
 
-Say no if any of this is wrong or unclear. If the file changes after you approve it, the agent needs your approval again. It stops if the test needs an edit to another file, if the failure depends on private data, or if a copy contains anything it should not.
+Say no if any of this is wrong or unclear. When you approve, also say that you trust the new test file as shown and the harness that runs it, because approving the plan does not cover that file. If the file changes after you approve it, the agent needs your approval again. It stops if the test needs an edit to another file, if the failure depends on private data, or if a copy contains anything it should not.
 
 Suppose the suite of the invented `tally` example runs every `.case` file in `tests/data`. The patch and the core of the answer could be:
 
