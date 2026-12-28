@@ -1706,7 +1706,47 @@ def _inline_md(escaped: str) -> str:
     return escaped.replace(marker, "*")
 
 
+def _closing_fence(lines: list[str], start: int) -> int | None:
+    """Find a matching closer without consuming the next labelled example."""
+    from nauro.setup.claude_bridge import _fence_marker
+
+    line = lines[start]
+    if not line.startswith(("```", "~~~")):
+        return None
+    opening = _fence_marker(line)
+    if opening is None:
+        return None
+    char, width, _ = opening
+    for end in range(start + 1, len(lines)):
+        marker = _fence_marker(lines[end])
+        if marker is None or marker[0] != char:
+            continue
+        if not marker[2]:
+            return None
+        if marker[1] >= width:
+            return end
+    return None
+
+
 def _render_body_markdown(body: str) -> str:
+    """Render closed top-level fences literally and leave other Markdown intact."""
+    lines = body.split("\n")
+    parts: list[str] = []
+    start = cursor = 0
+    while cursor < len(lines):
+        end = _closing_fence(lines, cursor)
+        if end is None:
+            cursor += 1
+            continue
+        parts.append(_render_body_text("\n".join(lines[start:cursor]), skip_title=start == 0))
+        code = _esc("\n".join(lines[cursor + 1 : end]))
+        parts.append(f'<pre style="overflow-x:auto"><code>{code}</code></pre>')
+        start = cursor = end + 1
+    parts.append(_render_body_text("\n".join(lines[start:]), skip_title=start == 0))
+    return "".join(parts)
+
+
+def _render_body_text(body: str, *, skip_title: bool) -> str:
     """Render a decision body's markdown into a small, safe HTML subset.
     ATX headings, ordered and unordered lists, paragraphs and inline emphasis or code; the leading
     ``# N — title`` H1 is dropped. Every fragment is escaped before any markup is added.
@@ -1718,7 +1758,7 @@ def _render_body_markdown(body: str) -> str:
     # Indentation of the most recent list item's marker. A following line
     # indented further than this is a wrapped continuation of that item.
     item_indent = 0
-    skipped_h1 = False
+    skipped_h1 = not skip_title
 
     def flush_para() -> None:
         if para:
