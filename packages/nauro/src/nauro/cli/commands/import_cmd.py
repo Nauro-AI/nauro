@@ -513,12 +513,16 @@ def _has_bold_label(line: str) -> bool:
 
 
 def _extract_status_line(body: str) -> str:
-    """Read the only ``Status:`` line in the block of list items or bold labels below the title.
-    An unmarked line counts only as the first line, and a list below a label gives no status."""
-    lines = dropwhile(lambda line: not line.strip(), _lines_below_title(body))
-    block = list(takewhile(str.strip, lines))
+    """Read the ``Status:`` line in the first block of list items or bold labels below the title.
+    There is none if a list follows a label, or if two status lines precede the next heading."""
+    lines = _lines_below_title(body)
+    above_heading = takewhile(lambda line: not line.startswith(("# ", "## ", "### ")), lines)
+    labels = [line.replace("**", "").strip().lstrip("*- ").lower() for line in above_heading]
+    if sum(label.startswith("status:") and label != "status:" for label in labels) > 1:
+        return ""
+    block = list(takewhile(str.strip, dropwhile(lambda line: not line.strip(), lines)))
     bullets = ("* ", "- ")
-    values = []
+    status = ""
     for index, line in enumerate(block):
         is_item = line.lstrip().startswith(bullets)
         if is_item and not block[0].lstrip().startswith(bullets):
@@ -528,11 +532,10 @@ def _extract_status_line(body: str) -> str:
         text = (line[2:].lstrip() if line.startswith(bullets) else line).replace("**", "")
         is_marked = line.startswith((*bullets, "**"))
         if text.lower().startswith("status:") and (is_marked or index == 0):
-            values.append(text[len("status:") :].strip())
+            status = status or text[len("status:") :].strip()
         elif not (is_item or _has_bold_label(line)):
             break
-    found = [value for value in values if value]
-    return found[0] if len(found) == 1 else ""
+    return status
 
 
 def _extract_adr_status(content: str) -> str:
