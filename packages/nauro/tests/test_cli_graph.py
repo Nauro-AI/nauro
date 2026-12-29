@@ -1924,6 +1924,7 @@ def test_graph_preserves_closed_code_blocks() -> None:
         f'{opening}- name: **x**\n\n  &lt;a&amp;b&gt;{closing}<h4 class="body-h1">Next</h4>'
     )
     assert render("````\n```\n````") == f"{opening}```{closing}"
+    assert render("````md\n```py\nx = 1\n```\n````") == (f"{opening}```py\nx = 1\n```{closing}")
 
 
 def test_graph_preserves_plain_text_around_incomplete_fences() -> None:

@@ -1719,12 +1719,9 @@ def _closing_fence(lines: list[str], start: int) -> int | None:
     char, width, _ = opening
     for end in range(start + 1, len(lines)):
         marker = _fence_marker(lines[end])
-        if marker is None or marker[0] != char:
+        if marker is None or marker[0] != char or marker[1] < width:
             continue
-        if not marker[2]:
-            return None
-        if marker[1] >= width:
-            return end
+        return end if marker[2] else None
     return None
 
 
