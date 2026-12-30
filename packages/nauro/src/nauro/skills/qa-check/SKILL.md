@@ -76,13 +76,21 @@ For a proposal, stop here.
 
 ## 4. Present one plan and get approval
 
-Read the chosen entry points first, at both revisions: build files, test scripts, hooks and plugins, with attention to what the change touched. Then show one plan with:
+Read the chosen entry points first, at both revisions: build files, test scripts, hooks and plugins, with attention to what the change touched.
+
+Use only the reads allowed in section 2. Check whether each command can find the dependencies and data it needs with its planned runtime, flags, environment and working directory. A flag can hide an installed package. Do not launch the project, its runtime or a package manager to check.
+
+If the plan excludes a required dependency or input, correct it without weakening isolation and say what you changed, or stop and explain why before asking for approval. If you are unsure, flag the uncertainty beside that step. All existing stop rules still apply.
+
+If the environment could explain a likely warning or test failure, say what you now predict for that run and why. Keep any earlier prediction visible. The requirement stays the same. Still report the actual output.
+
+Then show one plan with:
 
 - both full commit IDs, and how each separate copy is made
 - the expected result of each run and its source, with any shareable decision citation, the kind of information omitted and lookup gaps from section 3
 - every setup, build, test and check command in order: executable path, literal arguments, working directory and environment for each side
 - what each entry point runs in turn, such as the steps behind `make test`
-- the input and configuration files, with their content. They must be passive data that nothing executes. A configuration file that is code, such as a script module, does not qualify
+- the input and configuration files, with their content and the tool or command that will write them. They must be passive data that nothing executes. A configuration file that is code, such as a script module, does not qualify
 - the checks that show identity and configuration, described in section 5
 - everything read, written or contacted, including caches, Git metadata and anything outside the scratch directory, and what access the commands inherit
 - a literal path for one new scratch directory outside the project, created once, and either the exact cleanup, done once at the end, or a note that the directory stays

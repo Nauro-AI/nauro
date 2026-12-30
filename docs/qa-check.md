@@ -200,8 +200,9 @@ The full plan writes out every path and command.
 4 Test     in /tmp/qa-tally/SIDE: /usr/bin/make test
            runs: mkdir -p build, then sh tests/run.sh, which runs bin/tally on
            tests/data and writes build/test.log
-5 Check    for each run below: mkdir /tmp/qa-tally/SIDE-runs/RUN, write both files there,
-           and in that directory run /tmp/qa-tally/SIDE/bin/tally notes.txt
+5 Check    for each run below: mkdir /tmp/qa-tally/SIDE-runs/RUN (stops if it exists),
+           write both files there with the client's file tool, and in that directory
+           run /tmp/qa-tally/SIDE/bin/tally notes.txt
              run       notes.txt        tally.toml        expected
              main      "an old map\n"   min_length = 3    2
              nearby    "maple river\n"  min_length = 3    2
