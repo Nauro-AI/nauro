@@ -313,7 +313,12 @@ One result covers one task. If it holds on both sides, that does not clear the b
 
 When a teammate sends you a confirmed regression that the agent found with the project's own commands, you can run the same comparison on your machine, even if the branches have moved since. This is an ordinary comparison of two commits, so the skill from Nauro 1.24.0 can do it too. If you have no copy yet, [install it](#install-the-skill). Once it is installed, you do not need another Nauro checkout, a decision project, the runner or a third commit.
 
-If you are the sender, share the full answer that [section 6 of the skill](../skills/qa-check/SKILL.md#6-report) describes, not only a JSON report, so that it can be followed without your conversation or files. Remove secrets and private data first, and mark what you left out and what cannot be repeated without it.
+If you're sending the report, share the full [answer from the agent](../skills/qa-check/SKILL.md#6-report) so your teammate can follow it without your conversation or scratch files. A JSON report alone isn't enough. Check two things before sharing.
+
+- **Which code ran?** For each commit, say whether you ran the source directly, built the program or installed a package. Include any build steps and identify the exact package file if you used one. Say which executable ran and how you verified that the project code, including any project modules it loaded, came from that commit's copy or its own installation. A version number alone can't show that.
+- **What needed write access?** Give each command's working directory and say what it needed to write there or elsewhere. In the example above, the test writes `build/test.log` under each copy even though `TMPDIR` points elsewhere.
+
+Use only what you already recorded. Don't guess or rerun commands to fill gaps. Remove secrets and private data. Describe the kind of detail you omitted or couldn't verify and what your teammate can't repeat without it.
 
 If you received the answer, your local repository must already contain both commits, because the agent does not fetch them. Start a new session there and stay on your current branch. Paste this request with the whole answer in place of the last line. It is written for Codex. In Claude Code, replace only the leading `$qa-check` with `/qa-check`.
 
