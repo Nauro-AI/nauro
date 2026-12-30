@@ -755,10 +755,21 @@ def test_import_madr_format(scaffolded_store: Path, madr_directory: Path):
 
 @pytest.mark.parametrize("heading", ["##", "###"])
 @pytest.mark.parametrize(
-    "status", ["Superseded by another ADR", "Deprecated", "Rejected", "  rEjEcTeD  "]
+    ("status", "expected_reason"),
+    [
+        ("Superseded by another ADR", "superseded"),
+        ("Deprecated", "deprecated"),
+        ("Rejected", "rejected"),
+        ("  rEjEcTeD  ", "rejected"),
+        ("ABANDONED", "abandoned"),
+        ("Reverted by [discussion 1](https://example.com/1)", "reverted"),
+        ("❌ Rejected", "rejected"),
+        ("❌ Deprecated", "deprecated"),
+        ("\u231b\ufe0f Superseded by 0036", "superseded"),
+    ],
 )
 def test_import_skips_inactive_adr_status(
-    scaffolded_store: Path, tmp_path: Path, heading: str, status: str
+    scaffolded_store: Path, tmp_path: Path, heading: str, status: str, expected_reason: str
 ):
     adr_dir = tmp_path / "inactive_adrs"
     adr_dir.mkdir()
@@ -773,7 +784,7 @@ def test_import_skips_inactive_adr_status(
     assert counts == {
         "imported": 0,
         "skipped": 1,
-        "_skipped_reasons": [f"0001-use-mysql.md: status is {status.strip().lower().split()[0]}"],
+        "_skipped_reasons": [f"0001-use-mysql.md: status is {expected_reason}"],
     }
     assert {p.name: p.read_bytes() for p in (scaffolded_store / "decisions").glob("*.md")} == before
 
@@ -846,7 +857,17 @@ def test_import_cli_skips_adr_tools_superceded_status(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.parametrize(
-    ("status", "confidence"), [("Accepted", "high"), ("Proposed", "medium"), (None, "medium")]
+    ("status", "confidence"),
+    [
+        ("Accepted", "high"),
+        ("Proposed", "medium"),
+        (None, "medium"),
+        ("✅ Accepted", "high"),
+        ("\u201cRejected\u201d was the previous status. Now accepted.", "high"),
+        ("<!-- Rejected, Accepted -->\n\nAccepted", "high"),
+        ("~~Rejected~~ Accepted", "high"),
+        ("✅\n\nRejected alternatives are listed below.", "medium"),
+    ],
 )
 def test_import_current_adr_bytes_unchanged(
     scaffolded_store: Path, tmp_path: Path, status: str | None, confidence: str
@@ -2074,6 +2095,32 @@ def test_import_two_adrs_with_one_title_imports_the_first_only(
     ]
 
 
+def test_import_superseded_adr_leaves_its_title_to_the_accepted_one(
+    scaffolded_store: Path, tmp_path: Path
+):
+    adr_dir = tmp_path / "adrs"
+    adr_dir.mkdir()
+    for name, status, rationale in [
+        ("021-multi-cluster.md", "\u231b\ufe0f Superseded by 0036", "One cluster for each team."),
+        ("036-multi-cluster.md", "✅ Accepted", "One cluster for each environment."),
+    ]:
+        (adr_dir / name).write_text(
+            f"# Multi-cluster\n\n## Status\n\n{status}\n\n## Decision\n\n{rationale}\n",
+            encoding="utf-8",
+        )
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts == {
+        "imported": 1,
+        "skipped": 1,
+        "_skipped_reasons": ["021-multi-cluster.md: status is superseded"],
+    }
+    stored = (scaffolded_store / "decisions" / "002-multi-cluster.md").read_text(encoding="utf-8")
+    assert "One cluster for each environment." in stored
+    assert "One cluster for each team." not in stored
+
+
 def test_import_repeat_run_still_reports_already_in_store(
     scaffolded_store: Path, madr_directory: Path
 ):
@@ -2169,7 +2216,9 @@ def test_import_madr_front_matter_and_bullet_statuses(scaffolded_store: Path, tm
             "deprecated",
         ),
         ("---\nstatus: superseded\n---\n\n# Unquoted\n\n## Decision\n\nNo.\n", 0, "superseded"),
+        ("---\nstatus: ❌ Rejected\n---\n\n# Emoji fm\n\n## Decision\n\nNo.\n", 0, "rejected"),
         ("# Bullet dash\n\n- status: rejected\n\n## Decision\n\nNo.\n", 0, "rejected"),
+        ("# Emoji bullet\n\n* Status: ❌ Rejected\n\n## Decision\n\nNo.\n", 0, "rejected"),
         (
             "# Bullet star upper\n\n* STATUS: Deprecated by v2\n\n## Decision\n\nNo.\n",
             0,
@@ -2302,6 +2351,7 @@ def test_import_cli_skips_status_lines_below_the_title(tmp_path: Path, monkeypat
         ("Status: **Rejected**", "rejected"),
         ("**STATUS:** Rejected", "rejected"),
         ("status: rejected", "rejected"),
+        ("**Status:** ❌ Rejected", "rejected"),
         ("**Status:** Superseded in part by ADR-0003", "superseded"),
         ("**Status:** Superceded by ADR-0003", "superseded"),
         ("**Date:** 2024-01-10\n**Status:** Rejected", "rejected"),
@@ -2400,6 +2450,12 @@ def test_import_keeps_adr_when_status_text_does_not_decide(
         "# Use PostgreSQL\n\n* Status: accepted\n\n"
         "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
         "# Use PostgreSQL\n\n**Status:** Accepted\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+        "---\nstatus: ✅ Accepted\n---\n\n# Use PostgreSQL\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+        "# Use PostgreSQL\n\n* Status: ✅ Accepted\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
+        "# Use PostgreSQL\n\n**Status:** ✅ Accepted\n\n"
         "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n",
     ],
 )
