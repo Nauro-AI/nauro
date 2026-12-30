@@ -7,6 +7,7 @@ v1 supports two import sources:
 
 import enum
 import re
+import unicodedata
 from itertools import dropwhile, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -32,6 +33,8 @@ _INACTIVE_ADR_STATUS_PREFIXES = (
     ("superceded", "superseded"),
     ("deprecated", "deprecated"),
     ("rejected", "rejected"),
+    ("abandoned", "abandoned"),
+    ("reverted", "reverted"),
 )
 
 
@@ -376,7 +379,7 @@ def _import_adrs(
             skipped_reasons.append(f"{adr_path.name}: {title_skip_reason}")
             continue
 
-        status = _extract_adr_status(content)
+        status = _drop_leading_emoji(_extract_adr_status(content))
         inactive_status = next(
             (
                 canonical
@@ -716,6 +719,14 @@ def _is_deferred_option(body: str) -> bool:
     lowered = body.lstrip().lower()
     opening = lowered[:200]
     return any(marker in opening for marker in _DEFERRED_OPTION_MARKERS)
+
+
+def _drop_leading_emoji(status: str) -> str:
+    """Drop leading spaces, tabs, symbols and the invisible characters that can follow an emoji."""
+    ignored = ("So", "Mn", "Cf")
+    return "".join(
+        dropwhile(lambda char: char in " \t" or unicodedata.category(char) in ignored, status)
+    )
 
 
 def _extract_adr_confidence(content: str) -> str:
