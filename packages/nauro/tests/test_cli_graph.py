@@ -1910,3 +1910,36 @@ def test_json_format_is_byte_identical_across_runs(tmp_path, monkeypatch):
     assert first.exit_code == 0
     assert second.exit_code == 0
     assert first.stdout == second.stdout
+
+
+def test_graph_preserves_closed_code_blocks() -> None:
+    from nauro.graph.html_render import _render_body_markdown as render
+
+    opening = '<pre style="overflow-x:auto"><code>'
+    closing = "</code></pre>"
+    assert render("# Title\nRun:\n```bash\n# Stop\nmake clean\nmake build\n```") == (
+        f"<p>Run:</p>{opening}# Stop\nmake clean\nmake build{closing}"
+    )
+    assert render("~~~yaml\n- name: **x**\n\n  <a&b>\n~~~\n# Next") == (
+        f'{opening}- name: **x**\n\n  &lt;a&amp;b&gt;{closing}<h4 class="body-h1">Next</h4>'
+    )
+    assert render("````\n```\n````") == f"{opening}```{closing}"
+    assert render("````md\n```py\nx = 1\n```\n````") == (f"{opening}```py\nx = 1\n```{closing}")
+
+
+def test_graph_preserves_plain_text_around_incomplete_fences() -> None:
+    from nauro.graph.html_render import _render_body_markdown as render
+    from nauro.graph.html_render import _render_body_text
+
+    for text in (
+        "~~~keep this~~~",
+        "```sh\nfoo",
+        "1. a\n   ```\n   x\n   ```\n1. b",
+        "Plain\ntext",
+    ):
+        assert render(text) == _render_body_text(text, skip_title=True)
+    prefix = "```sh\nfoo\n## Next"
+    assert render(prefix + "\n```py\nbar\n```") == (
+        _render_body_text(prefix, skip_title=True)
+        + '<pre style="overflow-x:auto"><code>bar</code></pre>'
+    )
