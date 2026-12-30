@@ -116,7 +116,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: Nauro-AI/mcp-server
-          ref: 5acab4cc4502fd728f3bef3544a0b50481ac540f
+          ref: ba3316748f22e27c87135491fe1c9c47ea58c563
           token: ${{ secrets.MCP_SERVER_READ_TOKEN }}
           persist-credentials: false
           path: server
