@@ -113,7 +113,9 @@ def with_write_options(command: Callable[..., None], spec: ToolSpec) -> Callable
             )
         else:
             typer.echo(json.dumps(result, indent=2))
-        if result.get("unresolved") or result.get("status") not in {"committed", "discovered"}:
+        # A rejected write is caller-fixable, so it exits 0 as it does on local stores.
+        successful = {"committed", "discovered", "rejected"}
+        if result.get("unresolved") or result.get("status") not in successful:
             raise typer.Exit(1)
 
     dispatch.__signature__ = inspect.Signature(parameters=_parameters(command, family))  # type: ignore[attr-defined]

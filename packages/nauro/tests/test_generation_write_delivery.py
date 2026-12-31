@@ -725,3 +725,86 @@ def test_public_state_refusal_keeps_saved_reference(delivery, surface, status, c
     assert saved.phase == "resolved"
     assert "This attempt did not write." in result["guidance"]
     writes.refresh_replica.assert_not_called()
+
+
+def _update_state(surface, arguments):
+    """Run update_state through a public surface and return its failure flag and envelope."""
+    import asyncio
+
+    from nauro.cli.main import app
+    from nauro.mcp.stdio_server import mcp
+
+    if surface == "cli":
+        argv = ["update-state"]
+        for key, value in arguments.items():
+            argv.extend([value] if key == "delta" else ["--" + key.replace("_", "-"), value])
+        response = CliRunner().invoke(app, argv)
+        return response.exit_code != 0, json.loads(response.stdout)
+    response = asyncio.run(mcp._tool_manager.get_tool("update_state").run(arguments))
+    if isinstance(response, dict):
+        return False, response
+    return response.isError, json.loads(response.content[0].text)
+
+
+@pytest.mark.parametrize("surface", ["cli", "stdio"])
+@pytest.mark.parametrize("mode", [{}, {"request_mode": "submit"}])
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t "])
+def test_blank_state_submit_is_rejected_before_save_or_send(
+    delivery, monkeypatch, surface, mode, blank
+):
+    from nauro.store.state_records import list_state_submissions
+
+    session, calls, _ = delivery
+    opened = Mock(return_value=session)
+    monkeypatch.setattr(writes, "GenerationTransferSession", opened)
+
+    failed, result = _update_state(surface, {"delta": blank, **mode})
+
+    assert result == {
+        "status": "rejected",
+        "error": {
+            "kind": "rejected",
+            "reason": (
+                "Delta is blank. Pass the new current state as text. "
+                "The current state was not changed."
+            ),
+        },
+    }
+    # The CLI exits 0 for a caller-fixable rejection; MCP flags every write that did not commit.
+    assert failed is (surface == "stdio")
+    opened.assert_not_called()
+    assert calls == []
+    assert list_state_submissions(PROJECT, ACTOR, require_actor=session.require_actor) == ()
+
+
+@pytest.mark.parametrize("surface", ["cli", "stdio"])
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_saved_blank_state_attempt_stays_recoverable(delivery, monkeypatch, surface, blank):
+    _, calls, behavior = delivery
+    behavior["drop"] = True
+    with monkeypatch.context() as unchecked:
+        unchecked.setattr(writes, "blank_state_message", lambda value, label: None)
+        _, saved = _update_state(surface, {"delta": blank})
+    assert saved["status"] == "unresolved"
+    reference = {key: saved[key] for key in ("operation_id", "payload_digest")}
+
+    failed, found = _update_state(surface, {"request_mode": "discover"})
+    assert failed is False
+    (attempt,) = found["attempts"]
+    assert attempt["scope"]["operation_id"] == reference["operation_id"]
+    assert json.loads(attempt["payload_json"])["delta"] == blank
+
+    behavior.update(drop=False, status="absent", submit_status="committed")
+    _, recovered = _update_state(surface, {"request_mode": "recover", **reference})
+    assert recovered["status"] == "absent"
+    failed, retried = _update_state(surface, {"request_mode": "retry", **reference})
+    assert failed is False
+    assert retried["status"] == "committed"
+    assert [request.url.path for request in calls] == [
+        "/state/submit",
+        "/state/lookup",
+        "/state/lookup",
+        "/state/submit",
+    ]
+    bodies = [json.loads(request.content) for request in calls]
+    assert bodies == [bodies[0]] * 4

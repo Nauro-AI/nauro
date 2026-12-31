@@ -7,6 +7,8 @@ from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any, cast
 
+from nauro_core.operations import ErrorPayload
+
 from nauro.store import state_records as records
 from nauro.store.generation_store import GenerationSnapshotStore
 from nauro.store.read_authority import observe_generation_marker
@@ -20,7 +22,7 @@ from nauro.sync.question_writes import execute_question_write
 from nauro.sync.share_writes import execute_share_write
 from nauro.sync.stack_writes import execute_stack_write
 from nauro.sync.state_transport import HttpStateTransport
-from nauro.sync.write_arguments import validate_write_arguments
+from nauro.sync.write_arguments import blank_state_message, validate_write_arguments
 from nauro.sync.write_failures import write_failure
 from nauro.sync.write_revision import capture_write_revision
 
@@ -78,6 +80,10 @@ def generation_write(
     mode = arguments.get("request_mode") or "submit"
     content = {key: arguments[key] for key in CONTENT[family] if arguments.get(key) is not None}
     operation_id, digest = arguments.get("operation_id"), arguments.get("payload_digest")
+    if family == "state" and mode == "submit":
+        reason = blank_state_message(content["delta"], "Delta")
+        if reason is not None:
+            return _rejected(reason)
     with ExitStack() as sessions:
         try:
             session = sessions.enter_context(GenerationTransferSession(binding))
@@ -104,8 +110,16 @@ def generation_write(
         }.get(family)
         if executor is not None:
             output = executor(mode, content, operation_id, digest, session)
-            return _finish_write(output, session, on_refreshed)
-        return _execute(mode, content, operation_id, digest, session, on_refreshed)
+            result = _finish_write(output, session, on_refreshed)
+        else:
+            result = _execute(mode, content, operation_id, digest, session, on_refreshed)
+        return result
+
+
+def _rejected(reason: str) -> dict[str, Any]:
+    """Return the envelope for a submit refused before anything is saved or sent."""
+    error = ErrorPayload(kind="rejected", reason=reason)
+    return {"status": "rejected", "error": error.model_dump(exclude_none=True)}
 
 
 def _execute(
