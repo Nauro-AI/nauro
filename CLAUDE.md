@@ -28,6 +28,7 @@ The project store lives at `~/.nauro/projects/<project-id>/` — **not** inside 
 ```
 ~/.nauro/
   registry.json                  # id-keyed entries: name, mode, repo paths
+  config.json                    # user config and credentials
   projects/
     <project-id>/
       project.md                 # stable: goals, non-goals, users, constraints
@@ -36,12 +37,17 @@ The project store lives at `~/.nauro/projects/<project-id>/` — **not** inside 
       stack.md                   # tech choices with rationale and rejected alternatives
       open-questions.md          # append-only unresolved threads
       decisions/
-        001-title.md             # one file per decision, sequential, immutable
+        001-title.md             # one numbered file per decision; updates append, a supersede changes its status
       snapshots/
         v001.json                # canonical store files at a point in time
+      context/
+        <slug>.md                # immutable briefs shared between sessions
+      journal/
+        events.jsonl             # provenance of writes
+      .replica/                  # replica files Nauro manages, only for projects on generation authority
 ```
 
-All files are freeform markdown. No database. No JSON for content — JSON only for `registry.json` and snapshots.
+The content people write is freeform markdown. No database. JSON holds only Nauro's own records: `registry.json`, `config.json`, snapshots, the journal, `.decision-hashes.json`, `.sync-state.json` (synced projects) and replica control files.
 
 ## Cross-package architecture
 
@@ -155,7 +161,7 @@ Nauro holds a high code bar. These apply to every change and are enforced in rev
 - Modules organize code accurately: shared pure logic lives in its own module (see `store/resolution.py`, `cli/_codex_hooks.py`), never as private helpers imported across command modules.
 - Errors are typed; no sentinel strings for control flow.
 - A multi-round fix cycle owes a design-coherent end state before merge: the result must read as designed, not patched.
-- Code prose has a budget: 3 lines for a function or method docstring, 5 for a class, 15 for a module, and the module docstring is the only place in code a design note belongs. Code carries no history: no dates, PR or issue references, prior breakages, rejected alternatives, or audit findings; that material belongs in the commit message, the PR body, and the decision store. A comment exists only where the code cannot say it, and a docstring longer than its function body is a restructure signal, so split, name, or type the function instead. `scripts/check_docstring_budget.py` enforces this in CI against `scripts/docstring_budget_baseline.txt`, a checked-in list of pre-existing overruns that may only shrink. Ruff rules listed as ratcheted in the root `pyproject.toml` are gated the same way by `scripts/check_ruff_budget.py` against `scripts/ruff_budget_baseline.jsonl`; regenerate it with `--write-baseline` only when a count drops.
+- Code prose has a budget: 3 lines for a function or method docstring, 5 for a class, 15 for a module, and the module docstring is the only place in code a design note belongs. Code carries no history: no dates, PR or issue references, prior breakages, rejected alternatives, or audit findings; that material belongs in the commit message, the PR body, and the decision store. A comment exists only where the code cannot say it, and a docstring longer than its function body is a restructure signal, so split, name, or type the function instead. `scripts/check_docstring_budget.py` enforces this in CI against `scripts/docstring_budget_baseline.txt`, which is empty, so every docstring must fit. Ruff rules listed as ratcheted in the root `pyproject.toml` are gated the same way by `scripts/check_ruff_budget.py` against `scripts/ruff_budget_baseline.jsonl`; regenerate it with `--write-baseline` only when a count drops.
 
 ## Conventions
 
@@ -179,6 +185,8 @@ packages/nauro/
       commands/            # one module per command
       generation_reads.py  # route reads and sync through an installed generation replica
       generation_writes.py # typed generation writes through the standard CLI commands
+    graph/                 # decision graph HTML rendering
+    guide/                 # agent guide shipped with the CLI; `nauro --help` prints its path
     mcp/
       stdio_server.py      # stdio MCP server (FastMCP)
       tools.py             # canonical transport-agnostic tool adapters
@@ -210,6 +218,8 @@ packages/nauro-core/
     constants.py           # shared constants
     context.py             # context assembly
     decision_model.py      # Decision model + parse/format + protocol regexes
+    mcp_tools.py           # shared MCP tool specs
+    operations/            # Store protocol and the logic behind each tool
     parsing.py             # markdown/decision parsing
     validation.py          # structural validation
   tests/
