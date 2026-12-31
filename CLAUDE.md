@@ -37,7 +37,7 @@ The project store lives at `~/.nauro/projects/<project-id>/` — **not** inside 
       stack.md                   # tech choices with rationale and rejected alternatives
       open-questions.md          # open and resolved questions, plus pointers to briefs
       decisions/
-        001-title.md             # one numbered file per decision; updates append, a supersede changes its status
+        001-title.md             # one sequentially numbered file per decision; updates append, a supersede changes its status
       snapshots/
         v001.json                # canonical store files at a point in time
       context/
@@ -119,7 +119,7 @@ Read:
 - `list_projects()` — list user's projects (hosted-only)
 
 Write:
-- `propose_decision(project_id, title, rationale, ...)` - record a decision (single-call commit on Tier 1 clean)
+- `propose_decision(project_id, title, rationale, ...)` - record a decision. Local or legacy project: commits in one call once validation passes. Generation authority: the call only prepares a draft; after approval, a separate submit commits it (CLI: `--request-mode submit --operation-id ID --payload-digest DIGEST`)
 - `flag_question(project_id, question, context)` - flag an open question
 - `update_state(project_id, delta)` - report what was completed
 - `share_context(slug, content, pointer_kind, summary, ...)` — publish an immutable brief and discovery pointer on a generation replica
@@ -219,7 +219,7 @@ packages/nauro-core/
     context.py             # context assembly
     decision_model.py      # Decision model + parse/format + protocol regexes
     mcp_tools.py           # shared MCP tool specs
-    operations/            # Store protocol and the logic behind each tool
+    operations/            # Store protocol and shared tool logic
     parsing.py             # markdown/decision parsing
     validation.py          # structural validation
   tests/
