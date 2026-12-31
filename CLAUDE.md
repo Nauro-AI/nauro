@@ -110,7 +110,7 @@ The 10 read/write MCP tools are also mirrored as CLI commands — `nauro check-d
 
 Read:
 - `get_context(project_id, level)` - L0 concise summary, L1 working set, L2 full dump
-- `get_raw_file(project_id, path)` - raw content of any store file
+- `get_raw_file(project_id, path)` - raw content of a store file; on a generation replica, only the installed generation's markdown files
 - `list_decisions(project_id, limit, include_superseded)` - browse decision history
 - `get_decision(project_id, number)` - full content of a specific decision
 - `diff_since_last_session(project_id, days)` - what changed since last session
