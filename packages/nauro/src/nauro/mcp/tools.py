@@ -101,6 +101,7 @@ from nauro.sync.merge import (
     _prepare_store_root,
     _walk_store_files,
 )
+from nauro.sync.write_arguments import blank_state_message
 
 if TYPE_CHECKING:
     from nauro.sync.push import PushReport
@@ -276,11 +277,8 @@ def _reject_if_too_long(value: str, label: str, max_length: int) -> dict | None:
 
 def _reject_if_blank(value: str, label: str) -> dict | None:
     """Return a rejection dict if *value* is empty or whitespace-only, else None."""
-    if value.strip():
-        return None
-    return _rejected(
-        f"{label} is blank. Pass the new current state as text. The current state was not changed."
-    )
+    reason = blank_state_message(value, label)
+    return _rejected(reason) if reason else None
 
 
 def _reject_if_envelope_token(value: str, field_name: str) -> dict | None:

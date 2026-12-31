@@ -61,6 +61,15 @@ def validate_write_arguments(
         _require_strings(arguments, required, "Submit")
 
 
+def blank_state_message(value: str, label: str) -> str | None:
+    """Return the rejection reason when a state body is empty or whitespace-only."""
+    if value.strip():
+        return None
+    return (
+        f"{label} is blank. Pass the new current state as text. The current state was not changed."
+    )
+
+
 def validate_question_content(arguments: dict[str, Any]) -> None:
     question, resolved_by = arguments.get("question"), arguments.get("resolved_by")
     if (question is None) == (resolved_by is None):
