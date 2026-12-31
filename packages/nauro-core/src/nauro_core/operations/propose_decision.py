@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from nauro_core.constants import (
@@ -181,7 +181,9 @@ def propose_decision(
     )
 
 
-def _write_decision_direct(store: Store, proposal: dict) -> str:
+def _write_decision_direct(
+    store: Store, proposal: dict, *, decision_date: date | None = None
+) -> str:
     """Write *proposal* as a new decision and return its file stem. Shared by the
     validated pipeline and the CLI bypass writers (``nauro note``, ``nauro import``);
     updates the hash index so later Tier 1 checks catch exact duplicates.
@@ -204,7 +206,7 @@ def _write_decision_direct(store: Store, proposal: dict) -> str:
 
     decision = build_new_decision(
         number=next_num,
-        decision_date=datetime.now(timezone.utc).date(),
+        decision_date=decision_date or datetime.now(timezone.utc).date(),
         title=title,
         rationale=rationale,
         confidence=DecisionConfidence(
