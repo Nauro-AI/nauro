@@ -8,6 +8,7 @@ v1 supports two import sources:
 import enum
 import re
 import unicodedata
+from datetime import date
 from itertools import dropwhile, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -21,7 +22,7 @@ from nauro_core.validation import compute_hash
 from nauro.cli.generation_writes import legacy_write_guard
 from nauro.cli.utils import cli_origin, echo_post_commit, resolve_target_project
 from nauro.constants import DECISIONS_DIR, PROJECT_MD, STACK_MD
-from nauro.setup.claude_bridge import _fence_marker
+from nauro.setup.claude_bridge import _active_lines, _fence_marker
 from nauro.store.decision_lock import decision_write_lock
 from nauro.store.decision_titles import find_active_decision_by_title
 from nauro.store.filesystem_store import FilesystemStore
@@ -88,6 +89,7 @@ def _import_append_decision(
     rationale: str | None = None,
     rejected: list[dict] | None = None,
     confidence: str = "medium",
+    decision_date: date | None = None,
 ) -> _ImportResult:
     """Adapter for the import paths: write a decision via the kernel if not already present."""
     proposal = {
@@ -104,7 +106,7 @@ def _import_append_decision(
         clash = find_active_decision_by_title(store, title)
         if clash is not None:
             return _ImportResult(_ImportOutcome.duplicate_title, clash.decision.num)
-        decision_id = _write_decision_direct(store, proposal)
+        decision_id = _write_decision_direct(store, proposal, decision_date=decision_date)
     record_event(
         store_path,
         operation="propose_decision",
@@ -409,6 +411,7 @@ def _import_adrs(
             rationale=rationale,
             rejected=structured_rejected,
             confidence=confidence,
+            decision_date=_extract_adr_date(content),
         )
         if result.outcome is _ImportOutcome.written:
             counts["imported"] += 1
@@ -551,6 +554,50 @@ def _extract_adr_status(content: str) -> str:
     if fm_status:
         return fm_status.lower()
     return (_extract_bullet_status(body) or _extract_status_line(body)).lower()
+
+
+def _parse_adr_date(text: str) -> date | None:
+    """Return the YYYY-MM-DD date that ``text`` starts with, after spaces and at most one quote."""
+    value = text.lstrip()
+    if value.startswith(('"', "'")):
+        value = value[1:].lstrip()
+    try:
+        parsed = date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+    return parsed if value[:10] == parsed.isoformat() and not value[10:11].isdecimal() else None
+
+
+def _ends_title_block(line: str) -> bool:
+    """Return True for a heading, a code fence or a comment left open on its line."""
+    text = line.lstrip(" ")
+    is_heading = text.startswith("#") and text.lstrip("#").startswith((" ", "\t"))
+    return (
+        (is_heading and len(line) - len(text) <= 3)
+        or _fence_marker(line) is not None
+        or line.rfind("<!--") > line.rfind("-->")
+    )
+
+
+def _title_block_dates(body: str) -> list[str]:
+    """Return the text after each ``Date:`` label between the title and the end of its block."""
+    lines = body.split("\n")
+    titles = (i for i, line in _active_lines(lines) if line[:1] == "#" and not line[1:2].strip())
+    below_title = lines[next(titles, len(lines)) + 1 :]
+    values: list[str] = []
+    for line in takewhile(lambda line: not _ends_title_block(line), below_title):
+        text = line[2:].lstrip() if line.startswith(("* ", "- ")) else line
+        labels = ("date:", "**date:**", "**date**:")
+        values += [text[len(label) :] for label in labels if text.lower().startswith(label)]
+    return values
+
+
+def _extract_adr_date(content: str) -> date | None:
+    """Return the first readable date an ADR gives itself: front matter, then title block."""
+    front_matter, body = _split_adr_front_matter(content)
+    values = [line[5:] for line in front_matter.splitlines() if line.startswith("date:")]
+    values += _title_block_dates(body)
+    return next(filter(None, map(_parse_adr_date, values)), None)
 
 
 def _extract_adr_title(content: str) -> str | None:

@@ -2480,3 +2480,271 @@ def test_import_madr_bytes_unchanged(scaffolded_store: Path, tmp_path: Path, con
     )
     actual = (scaffolded_store / "decisions" / "002-use-postgresql.md").read_bytes()
     assert actual == expected.replace("\n", os.linesep).encode("utf-8")
+
+
+_IMPORT_DAY = "2025-01-02"
+
+
+def _import_one_adr(store: Path, adr_dir: Path, content: str) -> str:
+    """Import one ADR with the clock fixed to ``_IMPORT_DAY`` and return the stored text."""
+    adr_dir.mkdir(exist_ok=True)
+    (adr_dir / "0001-use-postgresql.md").write_bytes(content.encode("utf-8"))
+    module = sys.modules["nauro_core.operations.propose_decision"]
+    with patch.object(module, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2025, 1, 2, tzinfo=timezone.utc)
+        counts = _import_adrs(adr_dir, store)
+    assert counts == {"imported": 1, "skipped": 0, "_skipped_reasons": []}
+    return (store / "decisions" / "002-use-postgresql.md").read_text(encoding="utf-8")
+
+
+def _stored_date(stored: str) -> str:
+    return next(line for line in stored.splitlines() if line.startswith("date: "))[6:]
+
+
+def _adr_with_block(block: str) -> str:
+    return (
+        f"# 1. Use PostgreSQL\n\n{block}\n\n"
+        "## Context\n\nNeed JSON.\n\n## Decision\n\nUse PostgreSQL.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Date: 2017-09-04",
+        "date: 2017-09-04",
+        "DATE: 2017-09-04",
+        "Date:2017-09-04",
+        "**Date:** 2017-09-04",
+        "**date:** 2017-09-04",
+        "**Date**: 2017-09-04",
+        "**DATE**: 2017-09-04",
+        "* Date: 2017-09-04",
+        "- Date: 2017-09-04",
+        "* **Date:** 2017-09-04",
+        "- **Date**: 2017-09-04",
+        "-   Date: 2017-09-04",
+    ],
+)
+def test_import_adr_reads_each_form_of_the_date_line(
+    scaffolded_store: Path, tmp_path: Path, line: str
+):
+    stored = _import_one_adr(scaffolded_store, tmp_path / "adr", _adr_with_block(line))
+    assert _stored_date(stored) == "2017-09-04"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        " Date: 2017-09-04",
+        "    Date: 2017-09-04",
+        "\tDate: 2017-09-04",
+        "  * Date: 2017-09-04",
+        "-Date: 2017-09-04",
+        "*Date: 2017-09-04",
+        "+ Date: 2017-09-04",
+        "Created: 2017-09-04",
+        "Decided: 2017-09-04",
+        "Last update date: 2017-09-04",
+        "| Date: 2017-09-04 |",
+        "2017-09-04",
+        "## Date\n\n2017-09-04",
+    ],
+)
+def test_import_adr_does_not_read_other_lines_as_a_date(
+    scaffolded_store: Path, tmp_path: Path, line: str
+):
+    stored = _import_one_adr(scaffolded_store, tmp_path / "adr", _adr_with_block(line))
+    assert _stored_date(stored) == _IMPORT_DAY
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        pytest.param("---\ndate: {}\n---\n\n# Use PostgreSQL\n", id="front-matter"),
+        pytest.param("# Use PostgreSQL\n\nDate: {}\n", id="title-block"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2017-09-04", "2017-09-04"),
+        ('"2026-12-14"', "2026-12-14"),
+        ("'2026-12-14'", "2026-12-14"),
+        ('" 2026-12-14"', "2026-12-14"),
+        ("   2026-12-14", "2026-12-14"),
+        ("2019-05-13, updated 2023-02-05", "2019-05-13"),
+        ("2024-01-10T09:00:00Z", "2024-01-10"),
+        ("2017-09-04 | Status: Accepted", "2017-09-04"),
+        ("2099-01-01", "2099-01-01"),
+        ("2020-02-29", "2020-02-29"),
+        ("05/06/2018", _IMPORT_DAY),
+        ("25/06/2018", _IMPORT_DAY),
+        ("4 September 2017", _IMPORT_DAY),
+        ("20170904", _IMPORT_DAY),
+        ("2017-W36-1", _IMPORT_DAY),
+        ("2017-02-30", _IMPORT_DAY),
+        ("2017-09-041", _IMPORT_DAY),
+        ("2017-9-4", _IMPORT_DAY),
+        ("2017-**09**-04", _IMPORT_DAY),
+        ('""2017-09-04', _IMPORT_DAY),
+        ("YYYY-MM-DD", _IMPORT_DAY),
+        ("on 2017-09-04", _IMPORT_DAY),
+        ("", _IMPORT_DAY),
+    ],
+)
+def test_import_adr_uses_only_a_real_iso_date(
+    scaffolded_store: Path, tmp_path: Path, template: str, value: str, expected: str
+):
+    stored = _import_one_adr(scaffolded_store, tmp_path / "adr", template.format(value))
+    assert _stored_date(stored) == expected
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        pytest.param(
+            "---\ndate: 2016-01-01\n---\n" + _adr_with_block("Date: 2017-09-04"),
+            "2016-01-01",
+            id="front-matter-wins",
+        ),
+        pytest.param(
+            "---\ndate: 05/06/2018\n---\n" + _adr_with_block("Date: 2017-09-04"),
+            "2017-09-04",
+            id="unusable-front-matter-then-body",
+        ),
+        pytest.param(
+            "---\ndate: TBD\nstatus: accepted\ndate: 2016-01-01\ndate: 2016-02-02\n---\n"
+            "# Use PostgreSQL\n",
+            "2016-01-01",
+            id="first-usable-front-matter-line",
+        ),
+        pytest.param(
+            "---\nreview:\n  date: 2016-01-01\n---\n" + _adr_with_block("Date: 2017-09-04"),
+            "2017-09-04",
+            id="indented-front-matter-line",
+        ),
+        pytest.param(
+            _adr_with_block("Date: 05/06/2018\nDate: 2018-06-05\nDate: 2019-01-01"),
+            "2018-06-05",
+            id="first-usable-line-in-the-block",
+        ),
+        pytest.param(
+            "Date: 2016-01-01\n\n" + _adr_with_block("Date: 2017-09-04"),
+            "2017-09-04",
+            id="line-above-the-title",
+        ),
+        pytest.param(
+            _adr_with_block("Some text.\n\n* Status: accepted\n\nMore text.\n\nDate: 2017-09-04"),
+            "2017-09-04",
+            id="below-blank-lines-and-text",
+        ),
+        pytest.param(
+            _adr_with_block("#hashtag\n    ## Code\nDate: 2017-09-04"),
+            "2017-09-04",
+            id="below-hashes-that-are-no-heading",
+        ),
+        pytest.param(
+            _adr_with_block("```example```\nDate: 2017-09-04"),
+            "2017-09-04",
+            id="below-inline-code",
+        ),
+        pytest.param(
+            "```example```\n\n" + _adr_with_block("Date: 2017-09-04"),
+            "2017-09-04",
+            id="title-below-inline-code",
+        ),
+        pytest.param(
+            "```\ncode\n```\n\n" + _adr_with_block("Date: 2017-09-04"),
+            "2017-09-04",
+            id="title-below-a-closed-fence",
+        ),
+        pytest.param(
+            _adr_with_block("<!-- one line -->\nDate: 2017-09-04"),
+            "2017-09-04",
+            id="below-a-closed-comment",
+        ),
+        pytest.param(
+            "\ufeff---\r\ndate: 2016-01-01\r\n---\r\n# Use PostgreSQL\r\n",
+            "2016-01-01",
+            id="front-matter-crlf-bom",
+        ),
+        pytest.param(
+            _adr_with_block("Date: 2017-09-04").replace("\n", "\r\n"), "2017-09-04", id="body-crlf"
+        ),
+    ],
+)
+def test_import_adr_takes_the_first_usable_date(
+    scaffolded_store: Path, tmp_path: Path, content: str, expected: str
+):
+    stored = _import_one_adr(scaffolded_store, tmp_path / "adr", content)
+    assert _stored_date(stored) == expected
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "## Notes\nDate: 2017-09-04",
+        "##\tNotes\nDate: 2017-09-04",
+        "  ## Notes\nDate: 2017-09-04",
+        "   ###### Notes\nDate: 2017-09-04",
+        "# Notes\nDate: 2017-09-04",
+        "```\nDate: 2017-09-04\n```",
+        "~~~text\nDate: 2017-09-04\n~~~",
+        "```\ncode\n```\nDate: 2017-09-04",
+        "<!--\nDate: 2017-09-04\n-->",
+        "<!-- closed --> <!-- open\nDate: 2017-09-04\n-->",
+    ],
+)
+def test_import_adr_reads_no_date_after_the_title_block(
+    scaffolded_store: Path, tmp_path: Path, block: str
+):
+    stored = _import_one_adr(scaffolded_store, tmp_path / "adr", _adr_with_block(block))
+    assert _stored_date(stored) == _IMPORT_DAY
+
+
+@pytest.mark.parametrize(
+    ("block", "expected"), [("Date: 2017-09-04", "2017-09-04"), ("No date.", _IMPORT_DAY)]
+)
+def test_import_adr_date_changes_only_the_date_line(
+    scaffolded_store: Path, tmp_path: Path, block: str, expected: str
+):
+    _import_one_adr(scaffolded_store, tmp_path / "adr", _adr_with_block(block))
+
+    stored = (
+        f"---\ndate: {expected}\nversion: 1\n"
+        "status: active\nconfidence: medium\n"
+        "decision_type: null\nreversibility: null\nsource: null\n"
+        "files_affected: []\nsupersedes: null\n"
+        "superseded_by: null\n---\n\n# 002 \u2014 Use PostgreSQL\n\n"
+        "## Decision\n\nNeed JSON.\n\nUse PostgreSQL.\n"
+    )
+    actual = (scaffolded_store / "decisions" / "002-use-postgresql.md").read_bytes()
+    assert actual == stored.replace("\n", os.linesep).encode("utf-8")
+
+
+def test_import_adr_second_import_keeps_the_stored_date(scaffolded_store: Path, tmp_path: Path):
+    adr_dir = tmp_path / "adr"
+    _import_one_adr(scaffolded_store, adr_dir, _adr_with_block("Date: 2017-09-04"))
+    decisions = scaffolded_store / "decisions"
+    before = {path.name: path.read_bytes() for path in decisions.iterdir()}
+
+    (adr_dir / "0001-use-postgresql.md").write_text(
+        _adr_with_block("Date: 2020-01-01"), encoding="utf-8"
+    )
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 0
+    assert counts["_skipped_reasons"] == ["0001-use-postgresql.md: already in store"]
+    assert {path.name: path.read_bytes() for path in decisions.iterdir()} == before
+
+
+def test_import_memory_bank_decision_keeps_the_import_day(scaffolded_store: Path, tmp_path: Path):
+    log = "# Decision Log\n\n## Decision: Use PostgreSQL\nDate: 2017-09-04\n\nNeed JSON.\n"
+    memory_bank = _mb_with(tmp_path, "dated", **{"decisionLog.md": log})
+    module = sys.modules["nauro_core.operations.propose_decision"]
+    with patch.object(module, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2025, 1, 2, tzinfo=timezone.utc)
+        _import_memory_bank(memory_bank, scaffolded_store)
+    stored = (scaffolded_store / "decisions" / "002-use-postgresql.md").read_text(encoding="utf-8")
+    assert _stored_date(stored) == _IMPORT_DAY
