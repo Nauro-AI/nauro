@@ -565,7 +565,7 @@ def _parse_adr_date(text: str) -> date | None:
         parsed = date.fromisoformat(value[:10])
     except ValueError:
         return None
-    return parsed if value[:10] == parsed.isoformat() and not value[10:11].isdecimal() else None
+    return parsed if value[:10] == parsed.isoformat() and not value[10:11].isdigit() else None
 
 
 def _ends_title_block(line: str) -> bool:

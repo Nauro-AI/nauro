@@ -2585,6 +2585,7 @@ def test_import_adr_does_not_read_other_lines_as_a_date(
         ("2017-W36-1", _IMPORT_DAY),
         ("2017-02-30", _IMPORT_DAY),
         ("2017-09-041", _IMPORT_DAY),
+        ("2017-09-04\u00b2", _IMPORT_DAY),
         ("2017-9-4", _IMPORT_DAY),
         ("2017-**09**-04", _IMPORT_DAY),
         ('""2017-09-04', _IMPORT_DAY),
