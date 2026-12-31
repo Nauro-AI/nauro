@@ -256,6 +256,25 @@ def test_readmes_explain_how_to_get_and_ask_for_the_qa_check() -> None:
         ):
             assert required in section, (relative, required)
     assert "older than 1.24.0" in package
+    for marker, fragments in {
+        "`nauro --version`": (
+            "shipped with 1.24.0 can compare two commits",
+            "If you use 1.24.0",
+            "look up a decision",
+            "verify a fix",
+            "draft a regression test",
+            "upgrade to 1.25.0 or newer",
+        ),
+        "skip to `nauro status`": (
+            "install the optional skills",
+            "refresh them after an upgrade",
+            "Upgrading `nauro` alone does not update installed skills",
+        ),
+        "From 1.24.0, look for": ("full count does not tell you which version of the skill",),
+    }.items():
+        (paragraph,) = [line for line in package.splitlines() if marker in line]
+        for fragment in fragments:
+            assert fragment in paragraph, (marker, fragment)
     assert "uv tool upgrade nauro" in package
     assert "uv tool upgrade --python 3.11 nauro" in package
     assert "Nauro leaves manual and edited copies of `qa-check` alone" in package
