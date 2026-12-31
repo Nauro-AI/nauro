@@ -35,7 +35,7 @@ The project store lives at `~/.nauro/projects/<project-id>/` — **not** inside 
       state_current.md           # volatile: current sprint, blockers, recent completions
       state_history.md           # append-only history of completed work
       stack.md                   # tech choices with rationale and rejected alternatives
-      open-questions.md          # append-only unresolved threads
+      open-questions.md          # open and resolved questions, plus pointers to briefs
       decisions/
         001-title.md             # one numbered file per decision; updates append, a supersede changes its status
       snapshots/
@@ -109,19 +109,19 @@ The 10 read/write MCP tools are also mirrored as CLI commands — `nauro check-d
 `nauro_core.mcp_tools` holds 11 shared specs (`ALL_TOOLS`: 8 read, 3 write). `HOSTED_TOOLS` adds `update_stack`, `share_context` and `create_project` for the hosted HTTP server (14). The local stdio server registers 12: the shared tools minus `list_projects`, plus `update_stack` and `share_context`, which write only through an attached generation replica. `list_projects` and `create_project` are hosted-only; local installs auto-resolve to the single project store.
 
 Read:
-- `get_context(project, level)` — L0 concise summary, L1 working set, L2 full dump
-- `get_raw_file(project, path)` — raw content of any store file
-- `list_decisions(project, limit, include_superseded)` — browse decision history
-- `get_decision(project, number)` — full content of a specific decision
-- `diff_since_last_session(project, days)` — what changed since last session
-- `search_decisions(project, query, limit)` — keyword search across decisions
+- `get_context(project_id, level)` - L0 concise summary, L1 working set, L2 full dump
+- `get_raw_file(project_id, path)` - raw content of any store file
+- `list_decisions(project_id, limit, include_superseded)` - browse decision history
+- `get_decision(project_id, number)` - full content of a specific decision
+- `diff_since_last_session(project_id, days)` - what changed since last session
+- `search_decisions(project_id, query, limit)` - keyword search across decisions
 - `check_decision(proposed_approach)`: surface related decisions without writing
 - `list_projects()` — list user's projects (hosted-only)
 
 Write:
-- `propose_decision(project, title, rationale, ...)` — record a decision (single-call commit on Tier 1 clean)
-- `flag_question(project, question, context)` — flag an open question
-- `update_state(project, delta)` — report what was completed
+- `propose_decision(project_id, title, rationale, ...)` - record a decision (single-call commit on Tier 1 clean)
+- `flag_question(project_id, question, context)` - flag an open question
+- `update_state(project_id, delta)` - report what was completed
 - `share_context(slug, content, pointer_kind, summary, ...)` — publish an immutable brief and discovery pointer on a generation replica
 - `update_stack(content, expected_revision, ...)` — replace the stack document on a generation replica; an omitted revision uses the installed replica revision
 - `create_project(name, operation_id)` — create an empty hosted project (hosted-only)
@@ -210,7 +210,7 @@ packages/nauro/
       scaffolds.py         # nauro init template strings
       agents_md.py         # AGENTS.md generation
   tests/
-    fixtures/              # pre-scaffolded stores
+    fixtures/              # sample ADR, hosted tool schemas, transport test servers
 
 packages/nauro-core/
   src/nauro_core/
