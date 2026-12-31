@@ -84,14 +84,18 @@ Cursor Cloud Agents need separate MCP configuration at `cursor.com/agents`. Naur
 
 ### Test a branch with qa-check
 
-If `nauro --version` reports a version older than 1.24.0, upgrade first. For a uv install, use `uv tool upgrade nauro` on Python 3.11 or newer. To switch from Python 3.10, run `uv tool upgrade --python 3.11 nauro`. In an existing Nauro project, run these commands from the repository root. If you just ran `nauro adopt --with-skills`, skip to `nauro status`.
+Run `nauro --version`. If your version is older than 1.24.0, upgrade first. The skill shipped with 1.24.0 can compare two commits. If you use 1.24.0 and want the skill to look up a decision on request, verify a fix or draft a regression test, upgrade to 1.25.0 or newer.
+
+If you need to upgrade a uv install, run `uv tool upgrade nauro` on Python 3.11 or newer. To switch from Python 3.10, run `uv tool upgrade --python 3.11 nauro`.
+
+Run these commands from the root of an existing Nauro project to install the optional skills or refresh them after an upgrade. Upgrading `nauro` alone does not update installed skills. If you just ran `nauro adopt --with-skills` with your current version, skip to `nauro status`.
 
 ```bash
 nauro setup all --with-skills
 nauro status
 ```
 
-From 1.24.0, look for `Claude 6/6` or `Codex 6/6` on the Skills line. If the count is missing, lower or marked `partial`, read the setup messages. Setup can exit successfully while skipping `qa-check` because of linked or overlapping skills folders. Nauro leaves manual and edited copies of `qa-check` alone. To switch to the packaged skill, move your old copy outside every skills directory, keep it as a backup and rerun setup. Keep only one copy visible to each client.
+From 1.24.0, look for `Claude 6/6` or `Codex 6/6` on the Skills line. A full count does not tell you which version of the skill your agent loaded. If the count is missing, lower or marked `partial`, read the setup messages. Setup can exit successfully while skipping `qa-check` because of linked or overlapping skills folders. Nauro leaves manual and edited copies of `qa-check` alone. To switch to the packaged skill, move your old copy outside every skills directory, keep it as a backup and rerun setup. Keep only one copy visible to each client.
 
 Have both branches, the build tools and the dependencies available locally. Start a fresh session on your branch. Try this in Claude Code.
 
