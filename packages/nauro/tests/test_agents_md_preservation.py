@@ -13,6 +13,7 @@ import pytest
 from nauro.templates.agents_md import (
     generate_agents_md,
     parse_preserved_sections,
+    remove_generated_agents_md,
 )
 
 PROJECT = "testproj"
@@ -261,3 +262,136 @@ def test_manual_excludes_indented_footer_separator(tmp_path: Path):
     agents_md.write_text(initial.replace("\n---\n", "\n  ---  \n"))
 
     assert parse_preserved_sections(agents_md).manual == "Notes"
+
+
+STORE_HEADERS = [
+    "## Skills",
+    "# Manual",
+    "## Skills\n\nmore\n\n# Manual",
+    "## Nauro MCP Tools\n\nmore\n\n## Skills",
+]
+
+
+def _regenerate(agents_md: Path, payload: str) -> str:
+    """Rewrite ``agents_md`` from ``payload`` and the sections parsed out of it."""
+    parsed = parse_preserved_sections(agents_md)
+    content = generate_agents_md(
+        PROJECT,
+        payload,
+        manual_section=parsed.manual,
+        skills_section=parsed.skills,
+        section_order=parsed.order or None,
+    )
+    agents_md.write_text(content, encoding="utf-8")
+    return content
+
+
+@pytest.mark.parametrize("header", STORE_HEADERS)
+@pytest.mark.parametrize("manual", [None, "Use Conventional Commits."])
+@pytest.mark.parametrize("skills", [None, "Skill notes."])
+def test_store_text_with_a_section_header_is_not_preserved(
+    tmp_path: Path, header: str, manual: str | None, skills: str | None
+):
+    agents_md = tmp_path / "AGENTS.md"
+    payload = f"Before.\n\n{header}\n\nSTORE TEXT"
+    agents_md.write_text(
+        generate_agents_md(PROJECT, payload, manual_section=manual, skills_section=skills),
+        encoding="utf-8",
+    )
+
+    for version in range(3):
+        content = _regenerate(agents_md, f"{payload} {version}")
+        parsed = parse_preserved_sections(agents_md)
+        assert (parsed.manual, parsed.skills) == (manual, skills)
+        assert content.count("STORE TEXT") == 1
+        assert content.count("## Nauro store for this repo") == 1
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+def test_project_text_headers_change_only_by_their_closing_marks(newline: str):
+    payload = newline.join(["Before.", "## Skills", "x", "# Manual", "## Skills notes", "# Manual"])
+
+    content = generate_agents_md(PROJECT, payload)
+
+    expected = ["Before.", "## Skills ##", "x", "# Manual #", "## Skills notes", "# Manual #"]
+    assert newline.join(expected) in content
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\x0b", "\x0c", "\x85"])
+def test_header_after_a_character_that_ends_no_line_is_unchanged(separator: str):
+    payload = f"Before.{separator}## Skills\nAfter."
+
+    assert payload in generate_agents_md(PROJECT, payload)
+
+
+def test_project_text_without_a_section_header_is_embedded_unchanged():
+    payload = (
+        "## Skills matrix\n\n### Skills\n\n ## Skills\n\n# Manual: setup\n\n## Nauro MCP Tools\n"
+    )
+
+    assert f"## Project: {PROJECT}\n\n{payload}\n" in generate_agents_md(PROJECT, payload)
+
+
+@pytest.mark.parametrize("header", ["## Skills", "# Manual"])
+@pytest.mark.parametrize(
+    "anchor", ["## Project: testproj", "## Nauro store for this repo", "## Nauro MCP Tools"]
+)
+def test_user_section_above_the_generated_end_survives(tmp_path: Path, header: str, anchor: str):
+    agents_md = tmp_path / "AGENTS.md"
+    content = generate_agents_md(PROJECT, PAYLOAD)
+    agents_md.write_text(
+        content.replace(f"{anchor}\n", f"{header}\n\nUSER RULE\n\n{anchor}\n"), encoding="utf-8"
+    )
+
+    sizes = {len(_regenerate(agents_md, PAYLOAD)) for _ in range(3)}
+
+    assert agents_md.read_text(encoding="utf-8").count("USER RULE") == 1
+    assert len(sizes) == 1
+
+
+def test_notes_quoting_the_tools_heading_survive_without_the_tools_section(tmp_path: Path):
+    agents_md = tmp_path / "AGENTS.md"
+    notes = "First note.\n\n## Nauro MCP Tools\n\nLast note."
+    content = _full_agents_md(manual=notes)
+    tools, manual = content.index("## Nauro MCP Tools"), content.index("# Manual")
+    agents_md.write_text(content[:tools] + content[manual:], encoding="utf-8")
+
+    _regenerate(agents_md, "fresh payload")
+
+    assert parse_preserved_sections(agents_md).manual == notes
+
+
+def test_file_written_with_an_open_header_stops_growing(tmp_path: Path):
+    agents_md = tmp_path / "AGENTS.md"
+    payload = "Before.\n\n## Skills\n\nSTORE TEXT"
+    agents_md.write_text(
+        generate_agents_md(PROJECT, payload).replace("## Skills ##", "## Skills"), encoding="utf-8"
+    )
+
+    sizes = {len(_regenerate(agents_md, payload)) for _ in range(3)}
+
+    assert len(sizes) == 1
+
+
+@pytest.mark.parametrize("header", STORE_HEADERS)
+def test_removal_drops_store_text_with_a_section_header(tmp_path: Path, header: str):
+    agents_md = tmp_path / "AGENTS.md"
+    payload = f"Before.\n\n{header}\n\nSTORE TEXT"
+    agents_md.write_text(generate_agents_md(PROJECT, payload), encoding="utf-8")
+
+    remove_generated_agents_md(tmp_path)
+
+    assert not agents_md.exists()
+
+
+@pytest.mark.parametrize("header", STORE_HEADERS)
+def test_removal_keeps_only_user_notes(tmp_path: Path, header: str):
+    agents_md = tmp_path / "AGENTS.md"
+    payload = f"Before.\n\n{header}\n\nSTORE TEXT"
+    agents_md.write_text(
+        generate_agents_md(PROJECT, payload, manual_section="My notes."), encoding="utf-8"
+    )
+
+    remove_generated_agents_md(tmp_path)
+
+    assert agents_md.read_text(encoding="utf-8") == "# Manual\n\nMy notes.\n"

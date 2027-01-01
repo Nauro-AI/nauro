@@ -9,6 +9,7 @@ Convention: no Jinja2 — use f-strings and string templates only.
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -130,8 +131,9 @@ def generate_agents_md(
         "installed, install it with 'uv tool install nauro'.\n"
     )
     parts.append(EVIDENCE_RIDER_SECTION)
-    # The L0 payload below is byte-identical to `get_context` at L0, so a
-    # session that already holds this file can skip that call.
+    # The L0 payload below is the `get_context` text at L0, so a session that
+    # already holds this file can skip that call. Only headings that would read
+    # back as the user's sections differ, by their closing marks.
     parts.append(
         generation_context
         or "This file embeds the project's L0 context payload, byte-identical to "
@@ -139,7 +141,7 @@ def generate_agents_md(
         "L0 call and use L1/L2 or `diff_since_last_session` for deeper or "
         "fresher context.\n"
     )
-    parts.append(f"## Project: {project_name}\n\n{l0_payload}\n")
+    parts.append(f"## Project: {project_name}\n\n{_close_section_headers(l0_payload)}\n")
 
     # Store-routing block. This file lives in the working copy, so any agent
     # reading it is on a machine with the local store — where the stdio server
@@ -202,6 +204,22 @@ def generate_agents_md(
     )
 
     return "\n".join(parts)
+
+
+def _close_section_headers(project_text: str) -> str:
+    """Return ``project_text`` with preserved-section headers in closed form, ``## Skills ##``.
+    It renders as the same heading but does not match the header the parser looks for.
+    """
+    lines = []
+    # newline="" splits only where reading the file back would, and keeps the endings.
+    for line in io.StringIO(project_text, newline=""):
+        header = line.rstrip("\r\n")
+        if header in (SKILLS_SECTION_HEADER, MANUAL_SECTION_HEADER):
+            marks = header.partition(" ")[0]
+            lines.append(f"{header} {marks}{line.removeprefix(header)}")
+        else:
+            lines.append(line)
+    return "".join(lines)
 
 
 def _default_section_order(has_skills: bool) -> list[str]:
