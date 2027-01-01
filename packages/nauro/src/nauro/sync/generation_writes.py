@@ -180,6 +180,22 @@ def _execute(
     return _finish_write(output, session, on_refreshed)
 
 
+def _refusal_guidance(server_code: str, unresolved: bool) -> str:
+    if server_code == "rate_limited":
+        return "The server is limiting this account's request rate. " + (
+            "The original write outcome remains unknown. Wait a moment, then recover this "
+            "reference before any new write."
+            if unresolved
+            else "This attempt did not write. Wait a moment before a new attempt."
+        )
+    return "Restore the refused request's authorization, project admission, or payload. " + (
+        "The original write outcome remains unknown. Then recover this reference "
+        "before any new write; do not resend while access is refused."
+        if unresolved
+        else "This attempt did not write. Correct the refusal before a new attempt."
+    )
+
+
 def _finish_write(
     output: dict[str, Any],
     session: GenerationTransferSession,
@@ -187,15 +203,7 @@ def _finish_write(
 ) -> dict[str, Any]:
     if output.get("status") == "refused":
         output["error_code"] = output["server_code"]
-        output["guidance"] = (
-            "Restore the refused request's authorization, project admission, or payload. "
-            + (
-                "The original write outcome remains unknown. Then recover this reference "
-                "before any new write; do not resend while access is refused."
-                if output["unresolved"]
-                else "This attempt did not write. Correct the refusal before a new attempt."
-            )
-        )
+        output["guidance"] = _refusal_guidance(output["server_code"], output["unresolved"])
     if output.get("status") == "slug_conflict_observed":
         output["guidance"] = (
             "The slug is occupied, but this saved attempt remains unresolved. "

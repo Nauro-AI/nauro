@@ -725,3 +725,43 @@ def test_public_state_refusal_keeps_saved_reference(delivery, surface, status, c
     assert saved.phase == "resolved"
     assert "This attempt did not write." in result["guidance"]
     writes.refresh_replica.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["update_stack", "share_context"])
+def test_rate_limited_write_advises_waiting(delivery, operation):
+    session, _, _ = delivery
+    content = dict(CASES)[operation]
+    session.client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(429, json={"detail": "rate_limited"})
+        )
+    )
+
+    refused = writes.generation_write(operation, content)
+
+    assert (refused["status"], refused["error_code"]) == ("refused", "rate_limited")
+    assert refused["unresolved"] is False
+    assert refused["guidance"] == (
+        "The server is limiting this account's request rate. "
+        "This attempt did not write. Wait a moment before a new attempt."
+    )
+
+
+def test_rate_limited_lookup_advises_recovering_the_reference(delivery):
+    session, _, behavior = delivery
+    behavior["drop"] = True
+    uncertain = writes.generation_write("update_stack", {"content": "Python"})
+    reference = {key: uncertain[key] for key in ("operation_id", "payload_digest")}
+    session.client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(429, json={"detail": "rate_limited"})
+        )
+    )
+
+    refused = writes.generation_write("update_stack", {"request_mode": "recover", **reference})
+
+    assert (refused["status"], refused["unresolved"]) == ("refused", True)
+    assert refused["guidance"] == (
+        "The server is limiting this account's request rate. The original write outcome remains "
+        "unknown. Wait a moment, then recover this reference before any new write."
+    )
