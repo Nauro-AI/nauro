@@ -14,11 +14,14 @@ from nauro.sync.stack_transport import HttpStackTransport
 from tests.test_stack_submission import _body, _prepared, home
 
 __all__ = ["home"]
+PREPUBLICATION_REFUSALS = [
+    (403, "project_not_selected"),
+    (409, "single_writer_refused"),
+    (429, "rate_limited"),
+]
 
 
-@pytest.mark.parametrize(
-    "status,code", [(403, "project_not_selected"), (409, "single_writer_refused")]
-)
+@pytest.mark.parametrize("status,code", PREPUBLICATION_REFUSALS)
 def test_first_submit_refusal_is_durable_and_terminal(home, status, code):
     record = _prepared()
     calls = []
@@ -49,9 +52,7 @@ def test_first_submit_refusal_is_durable_and_terminal(home, status, code):
     assert calls == ["/stack/submit"]
 
 
-@pytest.mark.parametrize(
-    "status,code", [(403, "project_not_selected"), (409, "single_writer_refused")]
-)
+@pytest.mark.parametrize("status,code", PREPUBLICATION_REFUSALS)
 @pytest.mark.parametrize("mode", [submission.recover_stack, submission.retry_stack])
 def test_lookup_refusal_retains_uncertainty_until_authority_returns(home, status, code, mode):
     record = _prepared()
@@ -130,6 +131,10 @@ def test_retry_refusal_does_not_erase_original_unknown_send(home):
         (403, b'{"detail":null}'),
         (403, b"not json"),
         (503, b'{"detail":"single_writer_refused"}'),
+        (429, b'{"detail":"unknown_refusal"}'),
+        (403, b'{"detail":"rate_limited"}'),
+        (429, b'{"detail":"project_not_selected"}'),
+        (503, b'{"detail":"rate_limited"}'),
         (302, b'{"detail":"project_not_selected"}'),
     ],
 )

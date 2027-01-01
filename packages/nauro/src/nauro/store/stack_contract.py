@@ -134,6 +134,7 @@ _REFUSAL_CODES = {
         "shared_representation_required",
     },
     413: {"request_too_large"},
+    429: {"rate_limited"},
 }
 
 
@@ -153,6 +154,7 @@ _PREPUBLICATION_REFUSALS = {
     "request_too_large",
     "payload_digest_mismatch",
     "submission_rejected",
+    "rate_limited",
 }
 
 
