@@ -38,6 +38,26 @@ jobs:
             "$smoke_root/venv/bin/python" \
             "$GITHUB_WORKSPACE/scripts/smoke_nauro_wheel_stdio.py" \
             "$smoke_root/venv/bin/nauro"
+      - name: Smoke test the oldest declared dependency versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          floor_root="$(mktemp -d "$RUNNER_TEMP/nauro-floor-smoke.XXXXXX")"
+          uv venv --python 3.12 "$floor_root/venv"
+          # A package's own dependencies count as transitive and resolve to their newest
+          # versions, so the floors have to come from both pyproject.toml files.
+          uv pip install --python "$floor_root/venv/bin/python" --no-sources \
+            --resolution lowest-direct --requirements packages/nauro/pyproject.toml \
+            --requirements packages/nauro-core/pyproject.toml
+          uv pip install --python "$floor_root/venv/bin/python" --no-deps \
+            "$GITHUB_WORKSPACE"/packages/nauro/dist/nauro-*.whl
+          mkdir "$floor_root/home" "$floor_root/work"
+          cd "$floor_root/work"
+          export NAURO_HOME="$floor_root/home"
+          "$floor_root/venv/bin/python" "$GITHUB_WORKSPACE/scripts/smoke_cli_help.py"
+          "$floor_root/venv/bin/python" \
+            "$GITHUB_WORKSPACE/scripts/smoke_nauro_wheel_stdio.py" \
+            "$floor_root/venv/bin/nauro"
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: packages/nauro/dist/

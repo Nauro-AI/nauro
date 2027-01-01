@@ -856,6 +856,7 @@ dependencies = [
     { name = "httpx" },
     { name = "mcp" },
     { name = "nauro-core" },
+    { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "tomlkit" },
     { name = "typer" },
@@ -879,19 +880,20 @@ embeddings = [
 requires-dist = [
     { name = "filelock", specifier = ">=4.3.0" },
     { name = "hatchling", marker = "extra == 'dev'" },
-    { name = "httpx", specifier = ">=0.24" },
+    { name = "httpx", specifier = ">=0.27.1" },
     { name = "import-linter", marker = "extra == 'dev'", specifier = "==2.12" },
     { name = "jsonschema", marker = "extra == 'dev'" },
-    { name = "mcp", specifier = ">=1.0,<2" },
+    { name = "mcp", specifier = ">=1.23.1,<2" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "==2.1.0" },
     { name = "nauro-core", editable = "packages/nauro-core" },
     { name = "nauro-core", extras = ["embeddings"], marker = "extra == 'embeddings'", editable = "packages/nauro-core" },
     { name = "packaging", marker = "extra == 'dev'" },
+    { name = "pydantic", specifier = ">=2.11.2" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15,<3" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.15.20" },
     { name = "tomlkit", specifier = ">=0.13.2" },
-    { name = "typer", specifier = ">=0.9" },
+    { name = "typer", specifier = ">=0.16.0" },
 ]
 provides-extras = ["dev", "embeddings"]
 
@@ -923,10 +925,10 @@ requires-dist = [
     { name = "import-linter", marker = "extra == 'dev'" },
     { name = "model2vec", marker = "extra == 'embeddings'", specifier = ">=0.3" },
     { name = "numpy", marker = "extra == 'embeddings'", specifier = ">=1.24" },
-    { name = "pydantic", specifier = ">=2.0" },
-    { name = "pystemmer", specifier = ">=2.2" },
+    { name = "pydantic", specifier = ">=2.11.2" },
+    { name = "pystemmer", specifier = ">=2.2.0.3" },
     { name = "pytest", marker = "extra == 'dev'" },
-    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "pyyaml", specifier = ">=6.0.1" },
 ]
 provides-extras = ["dev", "embeddings"]
 
