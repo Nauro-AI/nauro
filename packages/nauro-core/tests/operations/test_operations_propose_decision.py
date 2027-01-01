@@ -1173,3 +1173,17 @@ class TestBaseCommitStamp:
             body = store.read_decision(stem)
             assert body is not None
             assert "base_commit" not in body
+
+
+@pytest.mark.parametrize("op", ["add", "supersede"])
+@pytest.mark.parametrize("t", ['\nA', 'A\nB', 'B\n', '\rA', 'A\rB', 'B\r', '\r\nA', 'A\r\nB', 'B\r\n'])
+def test_title_line_break_rejects(op: str, t: str) -> None:
+    store = _store_with(_seed_decision(1, "Adopt Postgres", "Mature relational database with strong JSON support."))
+    stems = list(store.list_decisions())
+    kw = {"title": t, "rationale": "Clear architectural rationale over twenty characters.", "confidence": "medium", "operation": op}
+    if op == "supersede":
+        kw["affected_decision_id"] = "decision-001"
+    res = propose_decision(store, **kw)
+    assert res.status == "rejected" and res.tier == 1 and res.operation == "reject"
+    assert res.assessment == "Decision title must be a single line (no line breaks)."
+    assert list(store.list_decisions()) == stems

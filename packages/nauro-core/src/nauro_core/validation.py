@@ -133,7 +133,10 @@ def screen_structural(
     length, rejected-item labels, hash dedup, and title dedup against the caller-filtered
     ``active_decisions`` (operation-agnostic). Returns ``("pass" | "reject", reason)``.
     """
-    title = (proposal.get("title") or "").strip()
+    raw_title = proposal.get("title") or ""
+    if "\n" in raw_title or "\r" in raw_title:
+        return ("reject", "Decision title must be a single line (no line breaks).")
+    title = raw_title.strip()
     if not title:
         return ("reject", "Title is empty.")
 
