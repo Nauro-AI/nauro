@@ -22,9 +22,9 @@ classifiers = [
 ]
 dependencies = [
     "bm25s>=0.2",
-    "PyStemmer>=2.2",
-    "pydantic>=2.0",
-    "PyYAML>=6.0",
+    "PyStemmer>=2.2.0.3",
+    "pydantic>=2.11.2",
+    "PyYAML>=6.0.1",
 ]
 
 [project.optional-dependencies]
