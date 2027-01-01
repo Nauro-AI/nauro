@@ -725,3 +725,37 @@ def test_public_state_refusal_keeps_saved_reference(delivery, surface, status, c
     assert saved.phase == "resolved"
     assert "This attempt did not write." in result["guidance"]
     writes.refresh_replica.assert_not_called()
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t"])
+def test_blank_update_state_delta_rejected_without_session_or_send(delivery, monkeypatch, blank):
+    from nauro.cli.main import app
+    from nauro.store.state_records import list_state_submissions
+
+    session, calls, _ = delivery
+    opened = Mock(side_effect=AssertionError("GenerationTransferSession should not open"))
+    monkeypatch.setattr(writes, "GenerationTransferSession", opened)
+    expected = {
+        "status": "rejected",
+        "error": {
+            "kind": "rejected",
+            "reason": (
+                "Delta is blank. Pass the new current state as text. "
+                "The current state was not changed."
+            ),
+        },
+    }
+
+    assert writes.generation_write("update_state", {"delta": blank}) == expected
+
+    response = CliRunner().invoke(app, ["update-state", blank])
+    assert response.exit_code == 0, response.output
+    assert json.loads(response.stdout) == expected
+    opened.assert_not_called()
+    assert calls == []
+    assert list_state_submissions(PROJECT, ACTOR, require_actor=session.require_actor) == []
+
+
+def test_update_state_discover_still_works_without_delta(delivery):
+    result = writes.generation_write("update_state", {"request_mode": "discover"})
+    assert result == {"status": "discovered", "attempts": []}

@@ -113,7 +113,11 @@ def with_write_options(command: Callable[..., None], spec: ToolSpec) -> Callable
             )
         else:
             typer.echo(json.dumps(result, indent=2))
-        if result.get("unresolved") or result.get("status") not in {"committed", "discovered"}:
+        if result.get("unresolved") or result.get("status") not in {
+            "committed",
+            "discovered",
+            "rejected",
+        }:
             raise typer.Exit(1)
 
     dispatch.__signature__ = inspect.Signature(parameters=_parameters(command, family))  # type: ignore[attr-defined]
