@@ -2011,10 +2011,11 @@ def test_import_lowercase_project_brief_cli(tmp_path: Path, monkeypatch):
     result = runner.invoke(app, ["import", "--memory-bank", str(bank)])
     assert result.exit_code == 0, result.output
     assert "1 file(s) merged" in result.output
+    assert "not imported" not in result.output
     assert "Lowercase brief content." in (store / "project.md").read_text()
 
 
-def test_import_prefers_camel_case_brief(scaffolded_store: Path, tmp_path: Path):
+def test_import_prefers_camel_case_brief(myproj_store: Path, tmp_path: Path):
     bank = tmp_path / "both-briefs"
     bank.mkdir()
     camel = bank / "projectBrief.md"
@@ -2023,11 +2024,138 @@ def test_import_prefers_camel_case_brief(scaffolded_store: Path, tmp_path: Path)
     lower.write_text("Unused lowercase brief.")
     if camel.samefile(lower):
         pytest.skip("requires distinct names on a case-sensitive filesystem")
-    counts = _import_memory_bank(bank, scaffolded_store)
-    assert counts["files_merged"] == 1
-    content = (scaffolded_store / "project.md").read_text()
+    result = runner.invoke(app, ["import", "--memory-bank", str(bank)])
+    assert result.exit_code == 0, result.output
+    assert "  1 file(s) merged\n" in result.output
+    assert "  1 .md file(s) not imported:\n    - projectbrief.md\n  Next: " in result.output
+    content = (myproj_store / "project.md").read_text()
     assert "Preferred camel case brief." in content
     assert "Unused lowercase brief." not in content
+
+
+# ===========================================================================
+# Memory Bank files that the import leaves out
+# ===========================================================================
+
+_NEXT_LINE = "  Next: run 'nauro sync' to update AGENTS.md in associated repos\n"
+
+
+def _bank_summary(store: Path, merged: int, decisions: int, left_out: str = "") -> str:
+    return (
+        "Imported Memory Bank into myproj:\n"
+        f"  Store: {store}\n"
+        f"  {merged} file(s) merged\n"
+        f"  {decisions} decision(s) imported\n"
+        f"{left_out}{_NEXT_LINE}"
+    )
+
+
+def _import_bank(bank: Path, cli: CliRunner = runner) -> str:
+    result = cli.invoke(app, ["import", "--memory-bank", str(bank)])
+    assert result.exit_code == 0, result.output
+    return result.stdout
+
+
+def _symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("requires permission to create symbolic links")
+
+
+def test_import_names_the_memory_bank_files_left_out(
+    myproj_store: Path, tmp_path: Path, full_memory_bank: Path
+):
+    """The list stands directly above the next step, and a second import repeats it."""
+    (full_memory_bank / "systemPatterns.md").write_text("# System Patterns\n")
+    (full_memory_bank / "productContext.md").write_text("# Product Context\n")
+    left_out = "  2 .md file(s) not imported:\n    - productContext.md\n    - systemPatterns.md\n"
+
+    assert _import_bank(full_memory_bank) == _bank_summary(myproj_store, 4, 2, left_out)
+    assert _import_bank(full_memory_bank) == _bank_summary(myproj_store, 2, 0, left_out)
+
+
+def test_import_output_unchanged_when_every_memory_bank_file_is_read(
+    myproj_store: Path, full_memory_bank: Path
+):
+    result = runner.invoke(app, ["import", "--memory-bank", str(full_memory_bank)])
+
+    assert result.exit_code == 0
+    assert result.output == _bank_summary(myproj_store, 4, 2)
+
+
+def test_import_does_not_list_read_files_that_gave_nothing(myproj_store: Path, tmp_path: Path):
+    bank = _mb_with(
+        tmp_path,
+        "memory-bank",
+        **{
+            "activeContext.md": "",
+            "decisionLog.md": "# Decision Log\n\nNo matching heading.\n",
+            "systemPatterns.md": "# System Patterns\n",
+        },
+    )
+
+    left_out = "  1 .md file(s) not imported:\n    - systemPatterns.md\n"
+    assert _import_bank(bank) == _bank_summary(myproj_store, 1, 0, left_out)
+
+
+def test_import_lists_only_md_files_directly_in_the_memory_bank(myproj_store: Path, tmp_path: Path):
+    bank = _mb_with(tmp_path, "memory-bank", **{"systemPatterns.md": "x", "notes.txt": "x"})
+    (bank / "x.md").mkdir()
+    (bank / "archive").mkdir()
+    (bank / "archive" / "old.md").write_text("x")
+
+    left_out = "  1 .md file(s) not imported:\n    - systemPatterns.md\n"
+    assert _import_bank(bank) == _bank_summary(myproj_store, 1, 0, left_out)
+
+
+def test_import_does_not_list_broken_links_or_links_to_read_files(
+    myproj_store: Path, tmp_path: Path
+):
+    bank = _mb_with(tmp_path, "memory-bank", **{"systemPatterns.md": "x"})
+    _symlink(bank / "broken.md", bank / "missing.md")
+    _symlink(bank / "brief.md", bank / "projectBrief.md")
+
+    left_out = "  1 .md file(s) not imported:\n    - systemPatterns.md\n"
+    assert _import_bank(bank) == _bank_summary(myproj_store, 1, 0, left_out)
+
+
+def test_import_does_not_list_a_read_file_spelled_in_another_case(
+    myproj_store: Path, tmp_path: Path
+):
+    bank = _mb_with(tmp_path, "memory-bank", **{"ActiveContext.md": "Working on auth."})
+    if not (bank / "activeContext.md").exists():
+        pytest.skip("requires a file system that ignores case")
+
+    assert _import_bank(bank) == _bank_summary(myproj_store, 2, 0)
+
+
+def test_import_passes_over_a_file_whose_details_cannot_be_read(
+    myproj_store: Path, tmp_path: Path, monkeypatch
+):
+    bank = _mb_with(tmp_path, "memory-bank", **{"locked.md": "x", "systemPatterns.md": "x"})
+    is_file = Path.is_file
+
+    def _is_file(path: Path, **kwargs) -> bool:
+        if path.name == "locked.md":
+            raise PermissionError(path)
+        return is_file(path, **kwargs)
+
+    monkeypatch.setattr(Path, "is_file", _is_file)
+
+    left_out = "  1 .md file(s) not imported:\n    - systemPatterns.md\n"
+    assert _import_bank(bank) == _bank_summary(myproj_store, 1, 0, left_out)
+    assert [snap["trigger"] for snap in list_snapshots(myproj_store)] == ["import: memory-bank"]
+
+
+def test_import_escapes_a_name_the_output_encoding_cannot_show(myproj_store: Path, tmp_path: Path):
+    bank = _mb_with(tmp_path, "memory-bank", **{"設計.md": "x", "é.md": "x"})
+
+    output = _import_bank(bank, CliRunner(charset="cp1252"))
+
+    left_out = "  2 .md file(s) not imported:\n    - é.md\n    - \\u8a2d\\u8a08.md\n"
+    assert output == _bank_summary(myproj_store, 1, 0, left_out)
+    assert [snap["trigger"] for snap in list_snapshots(myproj_store)] == ["import: memory-bank"]
 
 
 # ===========================================================================
