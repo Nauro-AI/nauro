@@ -7,7 +7,9 @@ v1 supports two import sources:
 
 import contextlib
 import enum
+import os
 import re
+import stat
 import sys
 import unicodedata
 from datetime import date
@@ -41,12 +43,25 @@ _INACTIVE_ADR_STATUS_PREFIXES = (
 )
 
 
-def _read(path: Path) -> str:
+# File names, each with its device and file number, or None when there is no usable number.
+_FileIds = dict[str, tuple[int, int] | None]
+
+
+def _file_id(info: os.stat_result) -> tuple[int, int] | None:
+    """Return the identity that every name of one file shares."""
+    return (info.st_dev, info.st_ino) if info.st_ino else None
+
+
+def _read(path: Path, seen: _FileIds) -> str:
     """Read an import source, replacing undecodable bytes and dropping a leading BOM.
 
     Legacy sources are often cp1252 or latin-1; a Windows editor may also prepend one.
     """
-    return path.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
+    with path.open(encoding="utf-8", errors="replace") as source:
+        seen[path.name] = None
+        with contextlib.suppress(OSError):
+            seen[path.name] = _file_id(os.fstat(source.fileno()))
+        return source.read().removeprefix("\ufeff")
 
 
 def _read_checked(path: Path) -> tuple[str, bool]:
@@ -135,11 +150,13 @@ def _journal_import_merge(store_path: Path, target: str, content: str) -> None:
     )
 
 
-def _merge_memory_bank_file(source_path: Path, store_path: Path, target_rel: str) -> int:
+def _merge_memory_bank_file(
+    source_path: Path, store_path: Path, target_rel: str, seen: _FileIds
+) -> int:
     """Append a Memory Bank file into the store unless already present; return 1 or 0."""
     if not source_path.exists():
         return 0
-    content = _read(source_path)
+    content = _read(source_path, seen)
     if not content.strip():
         return 1
     if _append_to_store_file(store_path / target_rel, content):
@@ -157,22 +174,24 @@ def _memory_bank_brief(memory_bank: Path) -> Path | None:
     return None
 
 
-def _memory_bank_left_out(memory_bank: Path, brief: Path | None) -> list[str]:
-    """Return the sorted names of the ``*.md`` files that the import does not read."""
-    names = ("activeContext.md", "techContext.md", "decisionLog.md", "progress.md")
-    sources = [path for path in (brief, *(memory_bank / name for name in names)) if path]
-    left_out: list[str] = []
-    for path in memory_bank.glob("*.md"):
-        with contextlib.suppress(OSError):
-            for source in sources:
-                # Any other error passes the file over, as it may be one that the import reads.
-                with contextlib.suppress(FileNotFoundError, NotADirectoryError):
-                    if path.samefile(source):
-                        break
-            else:
-                if path.is_file():
-                    left_out.append(path.name)
-    return sorted(left_out)
+def _memory_bank_files(memory_bank: Path) -> _FileIds:
+    """Return the ``*.md`` files in the folder, passing over what cannot be looked at."""
+    files: _FileIds = {}
+    with contextlib.suppress(OSError):
+        for path in memory_bank.glob("*.md"):
+            with contextlib.suppress(OSError):
+                info = path.stat()
+                if stat.S_ISREG(info.st_mode):
+                    files[path.name] = _file_id(info)
+    return files
+
+
+def _left_out(files: _FileIds, seen: _FileIds, ignores_case: bool) -> list[str]:
+    """Return the sorted names in *files* that no read in *seen* covers, by name or identity."""
+    spelling = str.lower if ignores_case else str
+    names = {spelling(name) for name in seen}
+    ids = set(seen.values()) - {None}
+    return sorted(n for n, i in files.items() if spelling(n) not in names and i not in ids)
 
 
 def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, Any]:
@@ -189,16 +208,20 @@ def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, Any]:
     }
 
     brief = _memory_bank_brief(memory_bank)
-    counts["_left_out"] = _memory_bank_left_out(memory_bank, brief)
+    files = _memory_bank_files(memory_bank)
+    seen: _FileIds = {}
+    ignores_case = False
     if brief is not None:
-        counts["files_merged"] += _merge_memory_bank_file(brief, store_path, PROJECT_MD)
+        with contextlib.suppress(OSError):
+            ignores_case = brief.samefile(brief.with_name(brief.name.swapcase()))
+        counts["files_merged"] += _merge_memory_bank_file(brief, store_path, PROJECT_MD, seen)
     counts["files_merged"] += _merge_memory_bank_file(
-        memory_bank / "techContext.md", store_path, STACK_MD
+        memory_bank / "techContext.md", store_path, STACK_MD, seen
     )
 
     decision_log = memory_bank / "decisionLog.md"
     if decision_log.exists():
-        log_text = _read(decision_log)
+        log_text = _read(decision_log, seen)
         parsed_blocks = _parse_decision_blocks(log_text)
         for title, rationale in parsed_blocks:
             if _import_append_decision(store_path, title, rationale=rationale).outcome is (
@@ -212,14 +235,14 @@ def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, Any]:
     active_body: str | None = None
     active_path = memory_bank / "activeContext.md"
     if active_path.exists():
-        active_body = _strip_h1_prefix(_read(active_path))
+        active_body = _strip_h1_prefix(_read(active_path, seen))
         if active_body:
             counts["files_merged"] += 1
 
     progress_body: str | None = None
     progress_path = memory_bank / "progress.md"
     if progress_path.exists():
-        progress_body = _strip_h1_prefix(_read(progress_path).lstrip())
+        progress_body = _strip_h1_prefix(_read(progress_path, seen).lstrip())
         if progress_body:
             counts["files_merged"] += 1
 
@@ -240,6 +263,7 @@ def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, Any]:
                 origin_factory=cli_origin,
             )
 
+    counts["_left_out"] = _left_out(files, seen, ignores_case)
     return counts
 
 
@@ -833,6 +857,15 @@ def _extract_list_items(text: str) -> list[str]:
     return items
 
 
+def _printable(name: str) -> str:
+    """Return *name*, or its quoted ASCII form when the output cannot show it exactly."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    with contextlib.suppress(UnicodeError):
+        if name.isprintable() and name.encode(encoding).decode(encoding) == name:
+            return name
+    return ascii(name).encode(encoding, "backslashreplace").decode(encoding, "replace")
+
+
 def _echo_adr_summary(project_name: str, store_path: Path, counts: dict[str, Any]) -> None:
     """Print the ADR import counts, with the notes under the count they belong to."""
     typer.echo(f"Imported ADRs into {project_name}:")
@@ -922,11 +955,8 @@ def import_cmd(
                 )
             if counts["_left_out"]:
                 typer.echo(f"  {len(counts['_left_out'])} .md file(s) not imported:")
-            encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
             for name in counts["_left_out"]:
-                text = name if name.isprintable() else repr(name)[1:-1]
-                text = "".join(c if c.encode(encoding, "ignore") else ascii(c)[1:-1] for c in text)
-                typer.echo(f"    - {text}")
+                typer.echo(f"    - {_printable(name)}")
             typer.echo("  Next: run 'nauro sync' to update AGENTS.md in associated repos")
 
             echo_post_commit(

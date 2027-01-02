@@ -3,6 +3,7 @@
 import errno
 import os
 import sys
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -17,6 +18,7 @@ from nauro.cli.commands.import_cmd import (
     _extract_section,
     _import_adrs,
     _import_memory_bank,
+    _left_out,
 )
 from nauro.cli.main import app
 from nauro.mcp.payloads import build_l0_payload
@@ -2016,7 +2018,17 @@ def test_import_lowercase_project_brief_cli(tmp_path: Path, monkeypatch):
     assert "Lowercase brief content." in (store / "project.md").read_text()
 
 
-def test_import_prefers_camel_case_brief(myproj_store: Path, tmp_path: Path):
+@pytest.mark.parametrize(
+    "scan",
+    [
+        pytest.param({}, id="whole-folder"),
+        pytest.param({"unreadable": "projectBrief.md"}, id="brief-cannot-be-looked-at"),
+        pytest.param({"stop_after": "projectbrief.md"}, id="reading-the-folder-stops"),
+    ],
+)
+def test_import_prefers_camel_case_brief(
+    myproj_store: Path, tmp_path: Path, monkeypatch, scan: dict[str, str]
+):
     bank = tmp_path / "both-briefs"
     bank.mkdir()
     camel = bank / "projectBrief.md"
@@ -2025,6 +2037,8 @@ def test_import_prefers_camel_case_brief(myproj_store: Path, tmp_path: Path):
     lower.write_text("Unused lowercase brief.")
     if camel.samefile(lower):
         pytest.skip("requires distinct names on a case-sensitive filesystem")
+    (bank / "PROJECTbRIEF.MD").write_text("A separate file under the swapped name.")
+    _patch_scan(monkeypatch, bank, **scan)
     result = runner.invoke(app, ["import", "--memory-bank", str(bank)])
     assert result.exit_code == 0, result.output
     assert "  1 file(s) merged\n" in result.output
@@ -2131,103 +2145,216 @@ def test_import_does_not_list_a_read_file_spelled_in_another_case(
     assert _import_bank(bank) == _bank_summary(myproj_store, 2, 0)
 
 
-def test_import_passes_over_a_file_whose_details_cannot_be_read(
-    myproj_store: Path, tmp_path: Path, monkeypatch
+class _Unreadable(type(Path())):
+    """A path whose details cannot be read."""
+
+    def stat(self, **_kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied", str(self))
+
+
+def _patch_scan(
+    monkeypatch,
+    bank: Path,
+    unreadable: str = "",
+    stop_after: str = "",
+    then: Callable[[], None] = lambda: None,
+) -> None:
+    """Make the import meet a problem, or a change by ``then``, as it goes through the bank."""
+    glob = Path.glob
+
+    def _scan(paths: Iterator[Path]) -> Iterator[Path]:
+        for path in sorted(paths, key=lambda path: (path.name != stop_after, path.name)):
+            yield _Unreadable(path) if path.name == unreadable else path
+            if path.name == stop_after:
+                raise OSError(errno.EIO, "Input/output error", str(bank))
+        then()
+
+    def _glob(self: Path, pattern: str, **kwargs) -> Iterator[Path]:
+        paths = glob(self, pattern, **kwargs)
+        return _scan(paths) if self == bank else iter(paths)
+
+    monkeypatch.setattr(Path, "glob", _glob)
+
+
+def _listed(*names: str) -> str:
+    lines = "".join(f"    - {name}\n" for name in names)
+    return f"  {len(names)} .md file(s) not imported:\n{lines}"
+
+
+def _snapshot_triggers(store: Path) -> list[str]:
+    return [snap["trigger"] for snap in list_snapshots(store)]
+
+
+@pytest.mark.parametrize(
+    "scan",
+    [
+        pytest.param({"unreadable": "locked.md"}, id="entry-cannot-be-looked-at"),
+        pytest.param({"stop_after": "systemPatterns.md"}, id="reading-the-folder-stops"),
+    ],
+)
+def test_import_lists_what_it_could_look_at(
+    myproj_store: Path, tmp_path: Path, monkeypatch, scan: dict[str, str]
 ):
     bank = _mb_with(tmp_path, "memory-bank", **{"locked.md": "x", "systemPatterns.md": "x"})
-    is_file = Path.is_file
+    _patch_scan(monkeypatch, bank, **scan)
 
-    def _is_file(path: Path, **kwargs) -> bool:
-        if path.name == "locked.md":
-            raise PermissionError(path)
-        return is_file(path, **kwargs)
-
-    monkeypatch.setattr(Path, "is_file", _is_file)
-
-    left_out = "  1 .md file(s) not imported:\n    - systemPatterns.md\n"
-    assert _import_bank(bank) == _bank_summary(myproj_store, 1, 0, left_out)
-    assert [snap["trigger"] for snap in list_snapshots(myproj_store)] == ["import: memory-bank"]
+    assert _import_bank(bank) == _bank_summary(myproj_store, 1, 0, _listed("systemPatterns.md"))
+    assert _snapshot_triggers(myproj_store) == ["import: memory-bank"]
 
 
-@pytest.mark.parametrize("failing_look", [1, 2, 3])
-def test_import_does_not_list_a_read_file_after_a_passing_error(
-    myproj_store: Path, tmp_path: Path, monkeypatch, failing_look: int
+@pytest.mark.parametrize("unreadable", ["", "activeContext.md"])
+def test_import_does_not_list_a_hard_link_to_a_read_file(
+    myproj_store: Path, tmp_path: Path, monkeypatch, unreadable: str
 ):
-    """A read file and a hard link to it stay off the list when one look at it fails."""
-    bank = _mb_with(tmp_path, "memory-bank", **{"activeContext.md": "Working on auth."})
+    bank = _mb_with(tmp_path, "memory-bank", **{"activeContext.md": "x", "systemPatterns.md": "x"})
     os.link(bank / "activeContext.md", bank / "alias.md")
-    stat = os.stat
-    looks = 0
+    _patch_scan(monkeypatch, bank, unreadable=unreadable)
 
-    def _stat(path, *args, **kwargs):
-        nonlocal looks
-        if str(path).endswith("activeContext.md"):
-            looks += 1
-            if looks == failing_look:
-                raise OSError(errno.EIO, "Input/output error", str(path))
-        return stat(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "stat", _stat)
-
-    assert _import_bank(bank) == _bank_summary(myproj_store, 2, 0)
-    assert looks >= failing_look
-    assert "Working on auth." in _state(myproj_store)
+    assert _import_bank(bank) == _bank_summary(myproj_store, 2, 0, _listed("systemPatterns.md"))
 
 
-def _bank_with_name(tmp_path: Path, name: str) -> Path:
-    bank = _mb_with(tmp_path, "memory-bank", **{"notes.md": "x"})
+def test_import_lists_files_next_to_a_source_that_links_to_itself(
+    myproj_store: Path, tmp_path: Path
+):
+    bank = _mb_with(tmp_path, "memory-bank", **{"systemPatterns.md": "x"})
+    _symlink(bank / "progress.md", bank / "progress.md")
+
+    assert _import_bank(bank) == _bank_summary(myproj_store, 1, 0, _listed("systemPatterns.md"))
+
+
+@pytest.mark.parametrize("name", ["activeContext.md", "ActiveContext.md"])
+def test_import_does_not_list_a_source_replaced_before_it_is_read(
+    myproj_store: Path, tmp_path: Path, monkeypatch, name: str
+):
+    bank = _mb_with(tmp_path, "memory-bank", **{name: "Before.", "systemPatterns.md": "x"})
+    if not (bank / "activeContext.md").exists():
+        pytest.skip("requires a file system that ignores case")
+    (bank / "new.tmp").write_text("After.")
+    _patch_scan(monkeypatch, bank, then=lambda: os.replace(bank / "new.tmp", bank / name))
+
+    assert _import_bank(bank) == _bank_summary(myproj_store, 2, 0, _listed("systemPatterns.md"))
+    assert "After." in _state(myproj_store)
+
+
+def test_left_out_takes_only_a_difference_in_case_for_the_same_name():
+    files = {"ActiveContext.md": None, "progreß.md": None}
+    seen = {"activeContext.md": None, "progress.md": None}
+
+    assert _left_out(files, seen, ignores_case=True) == ["progreß.md"]
+    assert _left_out(files, seen, ignores_case=False) == ["ActiveContext.md", "progreß.md"]
+
+
+def test_import_goes_on_when_an_open_file_has_no_details(
+    myproj_store: Path, tmp_path: Path, monkeypatch
+):
+    bank = _mb_with(tmp_path, "memory-bank", **{"activeContext.md": "Auth.", "other.md": "x"})
+    bank_files = [path.stat() for path in bank.iterdir()]
+    fstat = os.fstat
+
+    def _fstat(fd: int) -> os.stat_result:
+        info = fstat(fd)
+        if any(os.path.samestat(info, known) for known in bank_files):
+            raise OSError(errno.EIO, "Input/output error")
+        return info
+
+    monkeypatch.setattr(os, "fstat", _fstat)
+
+    assert _import_bank(bank) == _bank_summary(myproj_store, 2, 0, _listed("other.md"))
+    assert "Auth." in _state(myproj_store)
+    assert _snapshot_triggers(myproj_store) == ["import: memory-bank"]
+
+
+def test_import_does_not_take_file_number_zero_for_an_identity(
+    myproj_store: Path, tmp_path: Path, monkeypatch
+):
+    bank = _mb_with(tmp_path, "memory-bank", **{"activeContext.md": "Auth.", "other.md": "x"})
+    bank_files = [path.stat() for path in bank.iterdir()]
+
+    def _without_number(look: Callable[..., os.stat_result]) -> Callable[..., os.stat_result]:
+        def _look(*args, **kwargs) -> os.stat_result:
+            info = look(*args, **kwargs)
+            if not any(os.path.samestat(info, known) for known in bank_files):
+                return info
+            return os.stat_result((info.st_mode, 0, *info[2:10]))
+
+        return _look
+
+    monkeypatch.setattr(os, "fstat", _without_number(os.fstat))
+    monkeypatch.setattr(os, "stat", _without_number(os.stat))
+
+    assert _import_bank(bank) == _bank_summary(myproj_store, 2, 0, _listed("other.md"))
+    assert "Auth." in _state(myproj_store)
+    assert _snapshot_triggers(myproj_store) == ["import: memory-bank"]
+
+
+def _bank_with_names(tmp_path: Path, *names: str) -> Path:
+    bank = _mb_with(tmp_path, "memory-bank")
     try:
-        (bank / name).write_text("x")
+        for name in names:
+            (bank / name).write_text("x")
     except OSError:
-        pytest.skip("requires a file system that allows this name")
+        pytest.skip("requires a file system that allows these names")
     return bank
 
 
 @pytest.mark.parametrize(
-    ("charset", "name", "listed"),
+    ("charset", "names", "listed"),
     [
         pytest.param(
-            "iso2022_jp", "notes\x1b$.md", ["notes\\x1b$.md", "notes.md"], id="escape-character"
+            "iso2022_jp",
+            ["notes\x1b$.md", "notes.md"],
+            [r"'notes\x1b$.md'", "notes.md"],
+            id="escape-character",
         ),
         pytest.param(
-            "utf-8", "notes\x1b[0m.md", ["notes\\x1b[0m.md", "notes.md"], id="terminal-sequence"
+            "utf-8",
+            ["notes\x1b[0m.md", "notes.md"],
+            [r"'notes\x1b[0m.md'", "notes.md"],
+            id="terminal-sequence",
         ),
-        pytest.param("utf-8", "設計\n.md", ["notes.md", "設計\\n.md"], id="line-break"),
+        pytest.param(
+            "utf-8",
+            ["設計.md", "設計\n.md"],
+            [r"'\u8a2d\u8a08\n.md'", "設計.md"],
+            id="line-break",
+        ),
+        pytest.param(
+            "cp1252",
+            ["é.md", "設計.md"],
+            ["é.md", r"'\u8a2d\u8a08.md'"],
+            id="encoding-lacks-the-characters",
+        ),
+        pytest.param("cp864", ["100%.md"], [r"'100\x25.md'"], id="encoding-lacks-an-ascii-one"),
+        pytest.param(
+            "shift_jis_2004",
+            [r"か\u309a.md", "か\u309a.md"],
+            [r"か\u309a.md", "か\u309a.md"],
+            id="characters-that-encode-together",
+        ),
+        pytest.param(
+            "euc_kr",
+            ["notes.md", "notes\u3164.md"],
+            ["notes.md", r"'notes\u3164.md'"],
+            id="encodes-but-does-not-decode",
+        ),
     ],
 )
-def test_import_escapes_the_unprintable_characters_of_a_name(
-    myproj_store: Path, tmp_path: Path, charset: str, name: str, listed: list[str]
+def test_import_quotes_a_name_the_output_cannot_show_exactly(
+    myproj_store: Path, tmp_path: Path, charset: str, names: list[str], listed: list[str]
 ):
-    output = _import_bank(_bank_with_name(tmp_path, name), CliRunner(charset=charset))
+    output = _import_bank(_bank_with_names(tmp_path, *names), CliRunner(charset=charset))
 
-    left_out = "".join(f"    - {shown}\n" for shown in listed)
-    left_out = f"  2 .md file(s) not imported:\n{left_out}"
-    assert output == _bank_summary(myproj_store, 1, 0, left_out)
-    assert [snap["trigger"] for snap in list_snapshots(myproj_store)] == ["import: memory-bank"]
+    assert output == _bank_summary(myproj_store, 1, 0, _listed(*listed))
+    assert _snapshot_triggers(myproj_store) == ["import: memory-bank"]
 
 
-@pytest.mark.parametrize(
-    ("charset", "name"), [("euc_kr", "notes\u3164.md"), ("punycode", "設計.md")]
-)
-def test_import_survives_an_output_encoding_that_does_not_round_trip(
-    myproj_store: Path, tmp_path: Path, charset: str, name: str
-):
-    bank = _bank_with_name(tmp_path, name)
+def test_import_survives_an_unusual_output_encoding(myproj_store: Path, tmp_path: Path):
+    bank = _bank_with_names(tmp_path, "設計.md")
 
-    result = CliRunner(charset=charset).invoke(app, ["import", "--memory-bank", str(bank)])
+    result = CliRunner(charset="punycode").invoke(app, ["import", "--memory-bank", str(bank)])
 
     assert result.exit_code == 0
-    assert [snap["trigger"] for snap in list_snapshots(myproj_store)] == ["import: memory-bank"]
-
-
-def test_import_escapes_a_name_the_output_encoding_cannot_show(myproj_store: Path, tmp_path: Path):
-    bank = _mb_with(tmp_path, "memory-bank", **{"設計.md": "x", "é.md": "x"})
-
-    output = _import_bank(bank, CliRunner(charset="cp1252"))
-
-    left_out = "  2 .md file(s) not imported:\n    - é.md\n    - \\u8a2d\\u8a08.md\n"
-    assert output == _bank_summary(myproj_store, 1, 0, left_out)
-    assert [snap["trigger"] for snap in list_snapshots(myproj_store)] == ["import: memory-bank"]
+    assert _snapshot_triggers(myproj_store) == ["import: memory-bank"]
 
 
 # ===========================================================================
