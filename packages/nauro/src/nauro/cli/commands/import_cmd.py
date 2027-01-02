@@ -163,7 +163,6 @@ def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, int]:
     counts: dict[str, int] = {
         "files_merged": 0,
         "decisions": 0,
-        "progress_items": 0,
         # Set when decisionLog.md had content but no block matched the expected
         # heading, so the caller can warn instead of reporting a silent success.
         "decisionlog_unparsed": 0,
@@ -196,13 +195,14 @@ def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, int]:
         if active_body:
             counts["files_merged"] += 1
 
-    progress_items: list[str] = []
+    progress_body: str | None = None
     progress_path = memory_bank / "progress.md"
     if progress_path.exists():
-        progress_items = _import_progress(_read(progress_path))
-    counts["progress_items"] = len(progress_items)
+        progress_body = _strip_h1_prefix(_read(progress_path).lstrip())
+        if progress_body:
+            counts["files_merged"] += 1
 
-    delta = _compose_state_delta(active_body, progress_items)
+    delta = _compose_state_delta(active_body, progress_body)
     if delta is not None:
         # update_state rewrites state_current.md and read-appends
         # state_history.md; hold one lock across the whole kernel call so a
@@ -237,21 +237,13 @@ def _strip_h1_prefix(content: str) -> str:
     return content.strip()
 
 
-def _compose_state_delta(active_body: str | None, progress_items: list[str]) -> str | None:
-    """Compose activeContext body + progress items into a single state delta.
+def _compose_state_delta(active_body: str | None, progress_body: str | None) -> str | None:
+    """Compose activeContext body + progress body into a single state delta.
 
     Returns None when both inputs are empty (caller skips update_state entirely).
     """
-    has_active = bool(active_body)
-    has_progress = bool(progress_items)
-    progress_block = "## Recently completed\n" + "\n".join(f"- {item}" for item in progress_items)
-    if has_active and has_progress:
-        return f"{active_body}\n\n{progress_block}"
-    if has_active:
-        return active_body
-    if has_progress:
-        return progress_block
-    return None
+    progress_block = f"## Progress\n\n{progress_body}" if progress_body else None
+    return "\n\n".join(part for part in (active_body, progress_block) if part) or None
 
 
 def _has_imported_block(existing: str, stripped: str) -> bool:
@@ -820,51 +812,6 @@ def _extract_list_items(text: str) -> list[str]:
     return items
 
 
-_OPEN_WORK_PROGRESS_HEADINGS = frozenset(
-    {
-        "what's left to build",
-        "what's left",
-        "what is left to build",
-        "what is left",
-        "known issues",
-        "in progress",
-        "next steps",
-    }
-)
-
-
-def _progress_heading_hides_plain_bullets(line: str) -> bool:
-    """True when an h2 heading names a section whose plain bullets are not imported."""
-    heading = line[3:].strip().rstrip(":").strip().replace("\u2019", "'").lower()
-    return heading in _OPEN_WORK_PROGRESS_HEADINGS
-
-
-def _import_progress(content: str) -> list[str]:
-    """Pure parser for ``- ``/``* `` list items in progress.md content; composition
-    into a state delta lives in ``_import_memory_bank``.
-    """
-    items: list[str] = []
-    skip_plain_bullets = False
-    for line in content.split("\n"):
-        if line.startswith("## "):
-            skip_plain_bullets = _progress_heading_hides_plain_bullets(line)
-            continue
-        stripped = line.strip()
-        if not stripped.startswith(("- ", "* ")):
-            continue
-        item = stripped[2:].strip()
-        if item.startswith("[ ] "):
-            continue
-        is_checked = item.startswith(("[x] ", "[X] "))
-        if is_checked:
-            item = item[4:].strip()
-        if skip_plain_bullets and not is_checked:
-            continue
-        if item:
-            items.append(item)
-    return items
-
-
 def _echo_adr_summary(project_name: str, store_path: Path, counts: dict[str, Any]) -> None:
     """Print the ADR import counts, with the notes under the count they belong to."""
     typer.echo(f"Imported ADRs into {project_name}:")
@@ -945,7 +892,6 @@ def import_cmd(
             typer.echo(f"  Store: {store_path}")
             typer.echo(f"  {counts['files_merged']} file(s) merged")
             typer.echo(f"  {counts['decisions']} decision(s) imported")
-            typer.echo(f"  {counts['progress_items']} progress item(s) imported")
             if counts.get("decisionlog_unparsed"):
                 typer.echo(
                     "  Warning: decisionLog.md had content but no entries matched the "

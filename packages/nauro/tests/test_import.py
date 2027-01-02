@@ -16,7 +16,6 @@ from nauro.cli.commands.import_cmd import (
     _extract_section,
     _import_adrs,
     _import_memory_bank,
-    _import_progress,
 )
 from nauro.cli.main import app
 from nauro.mcp.payloads import build_l0_payload
@@ -76,9 +75,8 @@ def partial_memory_bank(tmp_path: Path) -> Path:
 def test_import_complete_memory_bank(scaffolded_store: Path, full_memory_bank: Path):
     counts = _import_memory_bank(full_memory_bank, scaffolded_store)
 
-    assert counts["files_merged"] == 3  # projectBrief, activeContext, techContext
+    assert counts["files_merged"] == 4  # projectBrief, techContext, activeContext, progress
     assert counts["decisions"] == 2
-    assert counts["progress_items"] == 3
 
     # project.md should have imported content appended
     project_content = (scaffolded_store / "project.md").read_text()
@@ -90,7 +88,7 @@ def test_import_complete_memory_bank(scaffolded_store: Path, full_memory_bank: P
     # active body lands directly under prepare_state_update's "# Current State").
     state_current = (scaffolded_store / "state_current.md").read_text()
     assert "auth module" in state_current
-    assert "## Recently completed" in state_current
+    assert "## Progress" in state_current
     assert "Set up project scaffolding" in state_current
 
     # stack.md should have tech context
@@ -117,7 +115,6 @@ def test_import_partial_memory_bank(scaffolded_store: Path, partial_memory_bank:
 
     assert counts["files_merged"] == 1  # only projectBrief
     assert counts["decisions"] == 0
-    assert counts["progress_items"] == 0
 
     # project.md should have imported content
     project_content = (scaffolded_store / "project.md").read_text()
@@ -201,9 +198,9 @@ def test_import_cli_full(tmp_path: Path, monkeypatch, full_memory_bank: Path):
     result = runner.invoke(app, ["import", "--memory-bank", str(full_memory_bank)])
     assert result.exit_code == 0
     assert "Imported Memory Bank into myproj" in result.output
-    assert "3 file(s) merged" in result.output
+    assert "4 file(s) merged" in result.output
     assert "2 decision(s) imported" in result.output
-    assert "3 progress item(s) imported" in result.output
+    assert "progress item" not in result.output
 
     # Verify snapshot was captured
     snaps = list_snapshots(store)
@@ -289,17 +286,6 @@ def test_import_decision_log_with_no_decisions(scaffolded_store: Path, tmp_path:
     assert counts["decisions"] == 0
 
 
-def test_import_progress_with_empty_items(scaffolded_store: Path, tmp_path: Path):
-    """progress.md has empty list items that should be skipped."""
-    ctx = tmp_path / ".context_empty_progress"
-    ctx.mkdir()
-    (ctx / "projectBrief.md").write_text("# Brief\n\nSomething.\n")
-    (ctx / "progress.md").write_text("# Progress\n\n- \n- Real item\n-\n")
-
-    counts = _import_memory_bank(ctx, scaffolded_store)
-    assert counts["progress_items"] == 1
-
-
 def test_import_empty_decision_heading_not_promoted_to_title(
     scaffolded_store: Path, tmp_path: Path
 ):
@@ -346,7 +332,7 @@ def _mb_with(tmp_path: Path, name: str, **files: str) -> Path:
     ctx.mkdir()
     (ctx / "projectBrief.md").write_text("# Brief\n\nA test project.\n")
     for filename, content in files.items():
-        (ctx / filename).write_text(content)
+        (ctx / filename).write_text(content, encoding="utf-8")
     return ctx
 
 
@@ -370,7 +356,7 @@ def test_active_context_lands_in_state_current_not_legacy(scaffolded_store: Path
     assert "Wiring up Stripe checkout." not in (scaffolded_store / "state.md").read_text()
 
 
-def test_progress_items_compose_into_recently_completed(scaffolded_store: Path, tmp_path: Path):
+def test_progress_items_land_under_progress_heading(scaffolded_store: Path, tmp_path: Path):
     mb = _mb_with(
         tmp_path,
         ".context_progress_only",
@@ -380,7 +366,7 @@ def test_progress_items_compose_into_recently_completed(scaffolded_store: Path, 
     _import_memory_bank(mb, scaffolded_store)
 
     state_current = (scaffolded_store / "state_current.md").read_text()
-    assert "## Recently completed" in state_current
+    assert "## Progress" in state_current
     assert "- Item one" in state_current
     assert "- Item two" in state_current
     assert "- Item three" in state_current
@@ -402,7 +388,7 @@ def test_active_context_and_progress_compose_into_single_state_current(
 
     state_current = (scaffolded_store / "state_current.md").read_text()
     assert "Reviewing payment flow." in state_current
-    assert "## Recently completed" in state_current
+    assert "## Progress" in state_current
     assert "- A" in state_current
     assert "- B" in state_current
     assert "- C" in state_current
@@ -453,7 +439,7 @@ def test_progress_only_no_active_context(scaffolded_store: Path, tmp_path: Path)
     state_current = (scaffolded_store / "state_current.md").read_text()
     # State delta starts directly with the section header — no leading body.
     body_after_wrapper = state_current.split("# Current State", 1)[1].lstrip()
-    assert body_after_wrapper.startswith("## Recently completed")
+    assert body_after_wrapper.startswith("## Progress\n\n- Only progress here")
 
 
 def test_active_only_no_progress(scaffolded_store: Path, tmp_path: Path):
@@ -467,7 +453,7 @@ def test_active_only_no_progress(scaffolded_store: Path, tmp_path: Path):
 
     state_current = (scaffolded_store / "state_current.md").read_text()
     assert "Just active body." in state_current
-    assert "## Recently completed" not in state_current
+    assert "## Progress" not in state_current
 
 
 def test_neither_active_nor_progress_no_state_update(scaffolded_store: Path, tmp_path: Path):
@@ -486,167 +472,183 @@ def test_neither_active_nor_progress_no_state_update(scaffolded_store: Path, tmp
     assert not (scaffolded_store / "state.md").exists()
 
 
-def test_import_progress_returns_parsed_items():
-    items = _import_progress("# Progress\n\n- one\n- two\n- three\n")
-    assert items == ["one", "two", "three"]
+# --- progress.md is stored in its own words ---
 
+_MIXED_PROGRESS_BODY = """\
+Overall the invoicing app is usable, but not finished.
 
-def test_import_progress_filters_unchecked_and_strips_checked_markers():
-    content = (
-        "# Progress\n\n"
-        "## What Works\n\n"
-        "- [x] Invoice PDF generation\n"
-        "- [X] Done thing\n"
-        "- [draft] proposal\n\n"
-        "## What Is Left\n\n"
-        "- [ ] Dunning emails\n"
-        "- [ ] Tax reports\n"
-    )
-    assert _import_progress(content) == [
-        "Invoice PDF generation",
-        "Done thing",
-        "[draft] proposal",
-    ]
+## What works ✅
 
+- [x] Invoice PDFs
+  - [x] Page numbers
+  - Footer text
+* Login
 
-def test_import_progress_only_unchecked_adds_no_recently_completed(
-    tmp_path: Path, scaffolded_store: Path
-):
-    mb = tmp_path / "mb"
-    mb.mkdir()
-    (mb / "projectBrief.md").write_text("# Project Brief\n\nInvoicing app.\n")
-    (mb / "progress.md").write_text(
-        "# Progress\n\n## What Is Left\n\n- [ ] Dunning emails\n- [ ] Tax reports\n"
-    )
+### Blocked ⛔
 
-    counts = _import_memory_bank(mb, scaffolded_store)
+Everything is blocked until the API docs are fixed:
 
-    assert counts["progress_items"] == 0
-    state_text = (scaffolded_store / "state_current.md").read_text()
-    assert "## Recently completed" not in state_text
+1. Import customers
+2. Import orders
 
+#### Waiting on others
 
-def test_import_progress_checked_and_unchecked_end_to_end(tmp_path: Path, scaffolded_store: Path):
-    mb = tmp_path / "mb"
-    mb.mkdir()
-    (mb / "projectBrief.md").write_text("# Project Brief\n\nInvoicing app.\n")
-    (mb / "progress.md").write_text(
-        "# Progress\n\n"
-        "## What Works\n\n"
-        "- [x] Invoice PDF generation\n\n"
-        "## What Is Left\n\n"
-        "- [ ] Dunning emails\n"
-        "- [ ] Tax reports\n"
-    )
+- [ ] Payment provider keys
 
-    counts = _import_memory_bank(mb, scaffolded_store)
+## What's Left to Build 🚧
 
-    assert counts["progress_items"] == 1
-    state_text = (scaffolded_store / "state_current.md").read_text()
-    assert "- Invoice PDF generation" in state_text
-    assert "[x]" not in state_text
-    assert "Dunning emails" not in state_text
-    assert "Tax reports" not in state_text
+- Dunning emails
+    - Second reminder
 
+## 次のマイルストーン
 
-@pytest.mark.parametrize(
-    "heading",
-    [
-        "What's left to build",
-        "What's left",
-        "What is left to build",
-        "What is left",
-        "Known issues",
-        "In progress",
-        "Next steps",
-        "KNOWN ISSUES:",
-        "What\u2019s left to build",
-        "WHAT\u2019S LEFT:",
-    ],
+- 請求書の一括送信
+
+## Known issues
+
+- Totals are off by a cent
+
+```bash
+# reproduce
+- not a list item
+invoice --total 0.1 0.2
+```
+
+Last words."""
+
+_UNFILLED_PROGRESS_TEMPLATE = (
+    "# Progress\n\n## What works\n\n- [List working features]\n\n"
+    "## What's left to build\n\n- [List remaining work]\n"
 )
-def test_import_progress_skips_plain_bullets_under_open_work_headings(heading: str):
-    content = f"# Progress\n\n## {heading}\n\n- Open item\n* Also open\n"
-
-    assert _import_progress(content) == []
 
 
-def test_memory_bank_import_leaves_open_work_out_of_recently_completed(tmp_path: Path, monkeypatch):
+@pytest.fixture
+def myproj_store(tmp_path: Path, monkeypatch) -> Path:
+    """The store of a project that commands run in tmp_path resolve to, at a fixed time."""
     _pid, store = register_project_v2("myproj", [tmp_path])
     scaffold_project_store("myproj", store)
     monkeypatch.chdir(tmp_path)
-    mb = tmp_path / "mb"
-    mb.mkdir()
-    (mb / "projectBrief.md").write_text("# Project Brief\n\nInvoicing app.\n")
-    (mb / "progress.md").write_text(
-        "# Progress\n\n"
-        "## What works\n\n"
-        "- Invoice PDFs\n\n"
-        "## What's left to build\n\n"
-        "- Dunning emails\n\n"
-        "## Known issues\n\n"
-        "- Totals are off by a cent\n"
-    )
+    monkeypatch.setattr("nauro_core.state._utc_timestamp", lambda: "2026-01-02T03:04Z")
+    return store
 
-    result = runner.invoke(app, ["import", "--memory-bank", str(mb)])
 
+def _run_bank_import(tmp_path: Path, files: dict[str, str]) -> str:
+    bank = _mb_with(tmp_path, "memory-bank", **files)
+    result = runner.invoke(app, ["import", "--memory-bank", str(bank)])
     assert result.exit_code == 0, result.output
-    assert "1 progress item(s) imported" in result.output
-    state_current = (store / "state_current.md").read_text()
-    assert "## Recently completed" in state_current
-    assert "- Invoice PDFs" in state_current
-    assert "Dunning emails" not in state_current
-    assert "Totals are off by a cent" not in state_current
+    return result.output
 
 
-def test_import_progress_imports_checked_items_inside_open_work_sections():
-    content = (
-        "# Progress\n\n"
-        "## What's left to build\n\n"
-        "- [x] Done thing\n"
-        "- [X] Another done thing\n"
-        "- [ ] Still open\n"
-    )
-
-    assert _import_progress(content) == ["Done thing", "Another done thing"]
+def _state(store: Path) -> str:
+    return (store / "state_current.md").read_text(encoding="utf-8")
 
 
-def test_import_progress_skips_star_bullets_and_nested_subsections_then_resumes():
-    content = (
-        "# Progress\n\n"
-        "- Loose item\n\n"
-        "## Current status\n\n"
-        "- Status item\n\n"
-        "## In progress\n\n"
-        "- Plain item\n"
-        "* Star item\n"
-        "### Subsection\n\n"
-        "- Nested plain item\n"
-        "- [x] Nested checked item\n\n"
-        "## What works\n\n"
-        "- Back to imported\n"
-    )
-
-    assert _import_progress(content) == [
-        "Loose item",
-        "Status item",
-        "Nested checked item",
-        "Back to imported",
-    ]
+def _stored_state(body: str) -> str:
+    return f"# Current State\n\n{body}\n\n*Last updated: 2026-01-02T03:04Z*\n"
 
 
-def test_import_progress_all_open_items_adds_no_recently_completed(
-    tmp_path: Path, scaffolded_store: Path
+def test_import_keeps_every_section_of_progress_in_its_own_words(
+    myproj_store: Path, tmp_path: Path
 ):
-    mb = _mb_with(
-        tmp_path,
-        ".context_open_only",
-        **{"progress.md": "# Progress\n\n## Next steps\n\n- Ship it\n"},
-    )
+    output = _run_bank_import(tmp_path, {"progress.md": f"# Progress\n\n{_MIXED_PROGRESS_BODY}\n"})
 
-    counts = _import_memory_bank(mb, scaffolded_store)
+    state = _state(myproj_store)
+    assert "Recently completed" not in state
+    assert state == _stored_state(f"## Progress\n\n{_MIXED_PROGRESS_BODY}")
+    assert "progress item" not in output
 
-    assert counts["progress_items"] == 0
-    assert "## Recently completed" not in (scaffolded_store / "state_current.md").read_text()
+
+@pytest.mark.parametrize(
+    ("files", "body", "merged"),
+    [
+        pytest.param(
+            {"progress.md": "# Progress\n\n## Blocked\n\n- Docs\n"},
+            "## Progress\n\n## Blocked\n\n- Docs",
+            2,
+            id="progress-only",
+        ),
+        pytest.param(
+            {
+                "activeContext.md": "# Active Context\n\n## Focus\n\nBilling.\n",
+                "progress.md": "# Progress\n\n## Blocked\n\n- Docs\n",
+            },
+            "## Focus\n\nBilling.\n\n## Progress\n\n## Blocked\n\n- Docs",
+            3,
+            id="both",
+        ),
+        pytest.param(
+            {"activeContext.md": "# Active Context\n\n## Focus\n\nBilling.\n"},
+            "## Focus\n\nBilling.",
+            2,
+            id="active-only",
+        ),
+        pytest.param(
+            {"activeContext.md": "# Active Context\n\nBilling.\n", "progress.md": "# Progress\n"},
+            "Billing.",
+            2,
+            id="active-and-heading-only-progress",
+        ),
+        pytest.param(
+            {"progress.md": "Notes without a title.\n\n# Later title\n"},
+            "## Progress\n\nNotes without a title.\n\n# Later title",
+            2,
+            id="progress-without-first-heading",
+        ),
+    ],
+)
+def test_import_composes_the_whole_state(
+    myproj_store: Path, tmp_path: Path, files: dict[str, str], body: str, merged: int
+):
+    output = _run_bank_import(tmp_path, files)
+
+    assert _state(myproj_store) == _stored_state(body)
+    assert f"{merged} file(s) merged" in output
+
+
+@pytest.mark.parametrize("content", ["", " \n\n", "# Progress\n", "\n# Progress\n\n"])
+def test_import_without_progress_text_leaves_the_state_alone(
+    myproj_store: Path, tmp_path: Path, content: str
+):
+    state_before = _state(myproj_store)
+
+    output = _run_bank_import(tmp_path, {"progress.md": content})
+
+    assert _state(myproj_store) == state_before
+    assert "1 file(s) merged" in output
+
+
+def test_import_stores_a_long_progress_file_whole(myproj_store: Path, tmp_path: Path):
+    items = "\n".join(f"- Item {n} with some words to make the line longer" for n in range(2000))
+    body = f"FIRST_LINE\n\n{items}\n\nLAST_LINE"
+
+    _run_bank_import(tmp_path, {"progress.md": f"# Progress\n\n{body}\n"})
+
+    assert body in _state(myproj_store)
+    assert body in build_l0_payload(myproj_store)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"progress.md": _UNFILLED_PROGRESS_TEMPLATE},
+        {"progress.md": _UNFILLED_PROGRESS_TEMPLATE, "activeContext.md": "# Active\n\nBilling.\n"},
+    ],
+    ids=["unfilled-template-only", "with-active-context"],
+)
+def test_import_updates_the_state_once_and_archives_the_one_before(
+    myproj_store: Path, tmp_path: Path, files: dict[str, str]
+):
+    (myproj_store / "state_current.md").write_text(_stored_state("State before the import."))
+    history = myproj_store / "state_history.md"
+    history_before = history.read_text(encoding="utf-8") if history.exists() else ""
+
+    _run_bank_import(tmp_path, files)
+
+    state = _state(myproj_store)
+    assert "## Progress\n\n## What works\n\n- [List working features]" in state
+    assert "State before the import." not in state
+    entry = "## 2026-01-02T03:04Z\n\nState before the import.\n\n---\n"
+    assert history.read_text(encoding="utf-8") == history_before + entry
 
 
 # ===========================================================================
@@ -1739,7 +1741,7 @@ def test_import_memory_bank_with_utf8_bom(scaffolded_store: Path, tmp_path: Path
 
     assert counts["decisions"] == 2
     assert counts["decisionlog_unparsed"] == 0
-    assert counts["progress_items"] == 1
+    assert counts["files_merged"] == 4
 
     project_content = (scaffolded_store / "project.md").read_text()
     assert "A brief with a BOM." in project_content
@@ -1931,7 +1933,8 @@ def test_import_memory_bank_second_run_skips_duplicate_blocks_and_decisions(
 
     second = _import_memory_bank(full_memory_bank, scaffolded_store)
 
-    assert second["files_merged"] == 1  # activeContext.md still processed; brief/tech skipped
+    # activeContext.md and progress.md still processed; brief/tech skipped
+    assert second["files_merged"] == 2
     assert second["decisions"] == 0
     assert second["decisionlog_unparsed"] == 0
     assert (scaffolded_store / "project.md").read_text(encoding="utf-8") == project_after_first
