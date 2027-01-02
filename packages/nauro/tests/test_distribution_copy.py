@@ -321,14 +321,14 @@ def test_qa_guide_links_every_task_and_the_install_before_any_request() -> None:
 def test_qa_guide_has_one_route_that_clones_the_release_tag() -> None:
     install = _section(QA_GUIDE, "install-the-skill")
     steps = [line for line in _lines_outside_code(install) if line.startswith("### ")]
-    assert steps == ["### Nauro 1.25.0", "### Check and install the files"]
-    route = _section(QA_GUIDE, "nauro-1250")
+    assert steps == ["### Nauro 1.26.0", "### Check and install the files"]
+    route = _section(QA_GUIDE, "nauro-1260")
     (block,) = _bash_blocks(route)
     clear, source, clone = block.splitlines()
     assert clear == "unset NAURO"
-    assert source.startswith('SOURCE="$PWD/') and source.endswith('"')
+    assert source == 'SOURCE="$PWD/nauro-qa-1.26.0"'
     assert shlex.split(clone) == [
-        *("git", "clone", "--branch", "nauro-v1.25.0", "https://github.com/Nauro-AI/nauro.git"),
+        *("git", "clone", "--branch", "nauro-v1.26.0", "https://github.com/Nauro-AI/nauro.git"),
         *("$SOURCE", "&&", "NAURO=$SOURCE"),
     ]
     assert '"$SOURCE" && NAURO="$SOURCE"' in clone
@@ -340,10 +340,12 @@ def test_qa_guide_says_how_to_replace_a_copy_without_the_newer_tasks() -> None:
     lead = _introduction("install-the-skill")
     (older,) = [line for line in lead.splitlines() if "Nauro 1.24.0 does not have" in line]
     assert _targets(older) == [f"#{anchor}" for anchor in QA_TASKS]
+    assert "These tasks need 1.25.0 or newer." in older
+    assert "For the plan summary shown in this guide, use the skill from 1.26.0." in older
     (managed,) = [line for line in lead.splitlines() if "If Nauro installed it" in line]
     assert "`nauro setup all --with-skills` from the repository of a Nauro project" in managed
     upgrade = managed.partition("`nauro setup all")[0]
-    assert "upgrade `nauro`" in upgrade and "to 1.25.0 or newer" in upgrade
+    assert "upgrade `nauro`" in upgrade and "to 1.26.0 or newer for the summary" in upgrade
     assert "The command fails outside one" in managed
     assert _targets(upgrade) == [f"../{PACKAGE_GUIDE}#test-a-branch-with-qa-check"]
     assert "uv tool upgrade nauro" in _section(PACKAGE_GUIDE, "test-a-branch-with-qa-check")

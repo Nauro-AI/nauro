@@ -14,21 +14,21 @@ You need:
 
 ## Install the skill
 
-These steps install the skill shipped with Nauro 1.25.0. They need neither a Nauro project nor an installed `nauro` command. If you already have that version, skip to [Ask](#ask). To find out, follow the steps as far as the optional comparison.
+These steps install the skill shipped with Nauro 1.26.0. They need neither a Nauro project nor an installed `nauro` command. If you already have that version, skip to [Ask](#ask). To find out, follow the steps as far as the optional comparison.
 
-The skill from Nauro 1.24.0 does not have the steps to [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test). If you need one of them, replace your copy:
+The skill from Nauro 1.24.0 does not have the steps to [look up a decision](#optional-look-up-a-decision), [verify a fix](#verify-a-fix) or [draft a regression test](#add-a-regression-test). These tasks need 1.25.0 or newer. For the plan summary shown in this guide, use the skill from 1.26.0. To replace your copy:
 
-- **If Nauro installed it and you have not changed it:** [upgrade `nauro`](../packages/nauro/README.md#test-a-branch-with-qa-check) to 1.25.0 or newer, then run `nauro setup all --with-skills` from the repository of a Nauro project. The command fails outside one.
+- **If Nauro installed it and you have not changed it:** [upgrade `nauro`](../packages/nauro/README.md#test-a-branch-with-qa-check) to 1.26.0 or newer for the summary, then run `nauro setup all --with-skills` from the repository of a Nauro project. The command fails outside one.
 - **If you edited it or copied it by hand:** follow the steps below. You clone the new version, move the old folder away and copy.
 
-### Nauro 1.25.0
+### Nauro 1.26.0
 
 Run this in a directory outside your project and every skills directory:
 
 ```bash
 unset NAURO
-SOURCE="$PWD/nauro-qa-1.25.0"
-git clone --branch nauro-v1.25.0 https://github.com/Nauro-AI/nauro.git "$SOURCE" && NAURO="$SOURCE"
+SOURCE="$PWD/nauro-qa-1.26.0"
+git clone --branch nauro-v1.26.0 https://github.com/Nauro-AI/nauro.git "$SOURCE" && NAURO="$SOURCE"
 ```
 
 Git's notice about a detached HEAD is expected for a tag. If the clone fails, stop. If the directory is left from an earlier visit, give `SOURCE` a new name and run all three lines again. Then [check and install the files](#check-and-install-the-files).
@@ -154,6 +154,8 @@ Permission to read decisions is not approval to run anything. You can ask for a 
 
 ## Approve the plan
 
+For an ordinary check of two versions, the agent starts with a summary of up to 130 words. Read the full steps before approving. The skill in Nauro 1.25.0 or earlier may go straight to the details.
+
 Before anything runs, you get one plan with the expected result, its source and every command, input and write, and what happens to the scratch directory. Check that:
 
 - every commit in the plan is the one you mean, and you would run the code from each yourself, a proposed fix included, with everything the build and test commands start from it
@@ -164,7 +166,7 @@ Stop if you have doubts about the code, the commands or their effects. Ask for c
 
 With the skill shipped in Nauro 1.24.0 or 1.25.0, say explicitly that you trust every version in the plan and everything its commands start, and that you approve the steps. Do the same if you don't know which copy you have, if the agent asks separately whether you trust the versions, or if the plan does not explain what approving confirms.
 
-With a newer skill, such as the one on this repository's `main` branch, a plain approval is enough when the plan ends with one approval question and explains that approving confirms you would run every version yourself on this machine, including everything the commands start.
+With the skill in Nauro 1.26.0 or a later copy that uses the same approval wording, a plain approval is enough when the plan ends with one approval question and explains that approving confirms you would run every version yourself on this machine, including everything the commands start.
 
 With any skill that supports it, running [a new regression test](#add-a-regression-test) also requires you to say explicitly that you trust the entire test file as shown and the harness that runs it.
 
@@ -177,13 +179,30 @@ This example is invented, shortened and only illustrative. `tally` is not a real
 The plan:
 
 ```text
+Summary
+Does tally still count words exactly as long as the minimum? The project tests
+miss this case. Compare the point where the branch left local main with HEAD.
+
+The base manual says the minimum counts. With a minimum of 3, "old" and "map"
+should both count. The change from >= to > suggests the base will print 2 and HEAD
+will print 0. Local main may be behind the remote.
+
+Clone /work/tally, build both copies, run make test and try three cases per
+copy. No network. Writes should stay in /tmp/qa-tally, which remains.
+Commands inherit your access. Approval covers steps 1 to 5 and confirms
+you would run both versions yourself, including everything the commands start.
+
 Task      Count the words in notes.txt with a local tally.toml.
 Compare   base <full base commit ID>, where the branch left local main
           changed <full changed commit ID>, HEAD
 Left out  1 uncommitted file, README.md. Local main may be behind the remote.
-Expected  "2". docs/usage.md:14 at base: "min_length is the shortest word that
+Expected  The main input must print 2 on both versions.
+          Source docs/usage.md:14 at base: "min_length is the shortest word that
           is counted. The default is 1."
 Risk      src/tally.c:31 changed ">=" to ">". No test has a word of exactly min_length.
+
+Predicted For the main input, the base prints 2 and the change prints 0. On both
+          versions, nearby prints 2 and setting prints 0. All six runs exit 0.
 
 Step 1 runs once. Steps 2 to 5 run for SIDE=base, then for SIDE=changed.
 GIT stands for: git -c core.hooksPath=/dev/null -c core.fsmonitor=false
@@ -236,10 +255,14 @@ The answer:
 ```text
 Words of exactly min_length are no longer counted. This supports a regression in this task.
 
-run       expected   base           changed
-main      2          exit 0, "2"    exit 0, "0"
-nearby    2          exit 0, "2"    exit 0, "2"
-setting   0          exit 0, "0"    exit 0, "0"
+run       required on both   predicted base / changed   observed base / changed
+main      2                  2 / 0                      2 / 0
+nearby    2                  2 / 2                      2 / 2
+setting   0                  0 / 0                      0 / 0
+
+The numbers are stdout counts. All six commands exited 0 as predicted.
+Stderr was not recorded. A repeat can compare counts and exit status, but it
+cannot establish whether the original commands printed warnings.
 
 Task      "tally notes.txt" prints how many words in notes.txt are long enough to count.
           min_length in tally.toml, in the working directory, sets the shortest length.
@@ -277,8 +300,10 @@ Replace these names, and no others, in the commands:
 
 Stop everything, without a retry, as soon as any command in steps 1 to 4 fails, any command but
 the last in step 6 fails, step 3 prints something else, a command is refused, or something happens
-that is not described here. A failed make test, or a last command in step 6 whose exit status or
-count differs from the table, is a result: record it and go on with the other runs and side.
+that is not described here. The following are observations to record if no stop rule applies:
+a failed make test, a warning on stderr from the last command in step 6, or a different exit
+status or count from that command. Continue with the other runs and side only if no stop rule
+applies. A warning that reveals an unplanned effect still means stop.
 
 Do step 1 once, then steps 2 to 6 for base, then steps 2 to 6 for changed. From here on, run the
 indented lines one at a time. The lines at the margin are notes, not commands.
@@ -299,8 +324,8 @@ indented lines one at a time. The lines at the margin are notes, not commands.
 5. Test. make runs mkdir -p build, then sh tests/run.sh, which runs bin/tally on tests/data and
 writes build/test.log.
      ENV /usr/bin/make test
-6. Do this for each RUN. Each \n writes one LF byte. Compare the last command's exit status and
-printed number with the table at the top.
+6. Do this for each RUN. Each \n writes one LF byte. Record the last command's exit status,
+stdout and stderr. Compare the status and count with the results above.
      mkdir NEW/SIDE-runs/RUN
      cd NEW/SIDE-runs/RUN
      printf 'TEXT\n' > notes.txt
@@ -314,12 +339,14 @@ One result covers one task. If it holds on both sides, that does not clear the b
 
 When a teammate sends you a confirmed regression that the agent found with the project's own commands, you can run the same comparison on your machine, even if the branches have moved since. This is an ordinary comparison of two commits, so the skill from Nauro 1.24.0 can do it too. If you have no copy yet, [install it](#install-the-skill). Once it is installed, you do not need another Nauro checkout, a decision project, the runner or a third commit.
 
-If you're sending the report, share the full [answer from the agent](../skills/qa-check/SKILL.md#6-report) so your teammate can follow it without your conversation or scratch files. A JSON report alone isn't enough. Check two things before sharing.
+**Keep the answer for later.** Start with a copy of the full [answer from the agent](../skills/qa-check/SKILL.md#6-report). A JSON report alone isn't enough. Check that the copy includes both full commit IDs, the inputs and configuration with their line endings, and the commands for each version. Also check the following.
 
 - **Which code ran?** For each commit, say whether you ran the source directly, built the program or installed a package. Include any build steps and identify the exact package file if you used one. Say which executable ran and how you verified that the project code, including any project modules it loaded, came from that commit's copy or its own installation. A version number alone can't show that.
 - **What needed write access?** Give each command's working directory and say what it needed to write there or elsewhere. In the example above, the test writes `build/test.log` under each copy even though `TMPDIR` points elsewhere.
 
 Use only what you already recorded. Don't guess or rerun commands to fill gaps. Remove secrets and private data. Describe the kind of detail you omitted or couldn't verify and what your teammate can't repeat without it.
+
+If you can keep the redacted copy, save it in a new private file outside the repository and scratch directory. Keep later results separate. Before sharing or pasting it into a new session, check what you may disclose to the recipient and the model provider. Use the copy to repeat the comparison or [verify a fix](#verify-a-fix). The file grants no permission to run anything.
 
 If you received the answer, your local repository must already contain both commits, because the agent does not fetch them. Start a new session there and stay on your current branch. Paste this request with the whole answer in place of the last line. It is written for Codex. In Claude Code, replace only the leading `$qa-check` with `/qa-check`.
 
