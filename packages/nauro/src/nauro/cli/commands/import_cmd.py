@@ -368,7 +368,7 @@ def _adr_title_skip_reason(title: str) -> str | None:
 
 
 def _list_adr_files(adr_dir: Path) -> tuple[list[tuple[int, Path]], list[str]]:
-    """Split ``*.md`` into ADR files (``NNN-``/``NNNN-``, optional ``adr-``, by number) and other names."""
+    """Split ``*.md`` into ADR files (numbered, optionally ``adr-`` prefixed) and other names."""
     adr_pattern = re.compile(r"^(?:(?i:adr-)(\d{3,4})(?:-.+)?|(\d{3,4})-.+)\.md$")
     adr_files: list[tuple[int, Path]] = []
     ignored_files: list[str] = []
