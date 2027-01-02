@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+import pytest
 from nauro_core.state import (
     StateUpdateResult,
     _prepare_state_update_at,
@@ -91,6 +92,51 @@ class TestPrepareStateUpdate:
             "# Current State\n\nnew\n\n*Last updated: 2026-04-08T15:30Z*\n"
         )
         assert result.history_entry == "## 2026-04-08T15:30Z\n\nOld\n\n---\n"
+
+
+class TestArchiveKeepsUserLines:
+    """Only the wrapping header and footer lines are removed when a state is archived."""
+
+    FIXED_TS = "2026-04-08T15:30Z"
+
+    def _archive(self, current_content: str) -> str | None:
+        with patch("nauro_core.state._utc_timestamp", return_value=self.FIXED_TS):
+            return prepare_state_update("new", current_content).history_entry
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param(
+                "# Progress\n\n*Last updated: 2026-04-27*\n\n- Task one",
+                id="last-updated-near-start",
+            ),
+            pytest.param(
+                "- Task one\n\n*Last updated: 2026-04-27*",
+                id="last-updated-at-end",
+            ),
+            pytest.param(
+                "- Task one\n\n# Current State\n\n*Last updated: 2026-04-27*\n\n- Task two",
+                id="both-markers-in-middle",
+            ),
+        ],
+    )
+    def test_marker_lines_in_text_are_archived(self, text):
+        old = f"# Current State\n\n{text}\n\n*Last updated: 2026-04-01T10:00Z*\n"
+        assert self._archive(old) == f"## {self.FIXED_TS}\n\n{text}\n\n---\n"
+
+    def test_first_line_that_only_begins_like_the_header_is_archived(self):
+        old = "# Current State of work\n\n- Task one\n"
+        assert self._archive(old) == (
+            f"## {self.FIXED_TS}\n\n# Current State of work\n\n- Task one\n\n---\n"
+        )
+
+    def test_written_state_is_archived_as_it_was_put_in(self):
+        text = (
+            "\n# Current State\n\n*Last updated: 2026-04-27*\n\n"
+            "  - Task one\n\n\n- Task two\n\n*Last updated: 2026-04-28*\n\n"
+        )
+        written = prepare_state_update(text, None).current_content
+        assert self._archive(written) == f"## {self.FIXED_TS}\n\n{text.strip()}\n\n---\n"
 
 
 class TestMigrateLegacyState:

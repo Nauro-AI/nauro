@@ -49,17 +49,18 @@ def _format_state_timestamp(updated_at: datetime) -> str:
 
 
 def _strip_current_header_footer(content: str) -> str:
-    """Strip the ``# Current State`` header and ``*Last updated: ...*`` footer."""
-    lines = content.split("\n")
-    stripped: list[str] = []
-    for line in lines:
-        s = line.strip()
-        if s.startswith(_CURRENT_STATE_HEADER):
-            continue
-        if s.startswith(_LAST_UPDATED_PREFIX) and s.endswith(_LAST_UPDATED_SUFFIX):
-            continue
-        stripped.append(line)
-    return "\n".join(stripped).strip()
+    """Strip the header line and the footer line that wrap the state text.
+
+    Lines of the same form inside the text belong to the user and stay.
+    """
+    body = content.strip()
+    first, _, rest = body.partition("\n")
+    if first.strip() == _CURRENT_STATE_HEADER:
+        body = rest
+    rest, _, last = body.rpartition("\n")
+    if last.strip().startswith(_LAST_UPDATED_PREFIX) and last.endswith(_LAST_UPDATED_SUFFIX):
+        body = rest
+    return body.strip()
 
 
 def _prepare_state_update_with_timestamp(
