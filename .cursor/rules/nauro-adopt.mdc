@@ -192,15 +192,14 @@ One `propose_decision` per candidate. No batching across candidates without surf
 
 ## Step 8 — State composition (one update_state call)
 
-The agent reads `activeContext.md` body and `progress.md` items, then composes one delta:
+The agent reads the `activeContext.md` and `progress.md` bodies, then composes one delta:
 
 ```
 {activeContext_body_with_leading_h1_stripped}
 
-## Recently completed
-- {progress_item_1}
-- {progress_item_2}
-- ...
+## Progress
+
+{progress_body_with_leading_h1_stripped}
 ```
 
 If Step 6c produced inventory items, append a short trailing section:
@@ -213,7 +212,7 @@ If Step 6c produced inventory items, append a short trailing section:
 - ...
 ```
 
-If only one of activeContext / progress / inventory is present, the corresponding sections are omitted. If none is present, `update_state` is skipped entirely. The composed delta must stay under 5,000 characters — `update_state` rejects longer deltas at the boundary. When the activeContext body alone would exceed the cap, condense it to the current focus and the most recent items rather than pasting it whole. Never split the delta across multiple `update_state` calls: each call replaces the state, so a second call clobbers the first. **The agent does not call `update_state` per progress item or per inventory entry** — `update_state` archives prior state to history, and the L0 payload ignores history.
+Include only the sections that have content. If none is present, `update_state` is skipped entirely. The complete delta, with its headings and the inventory, must fit within 5,000 characters: `update_state` rejects longer deltas at the boundary. If it would not fit, condense it to the current focus and the most recent items rather than pasting the bodies whole. Keep unfinished work and known problems apart from finished work, and never call work finished when the source does not. Never split the delta across multiple `update_state` calls: each call replaces the state, so a second call clobbers the first. **The agent does not call `update_state` per progress item or per inventory entry**: `update_state` archives prior state to history, and the L0 payload ignores history.
 
 Before calling `update_state`, the agent renders the exact composed delta in chat as the final text of its turn and ends the turn. It calls `update_state` only after the user's next reply explicitly approves that exact text. Step 6c inventory counts as present only after the user's `done`. An earlier `done`, `keep`, or `confirm` reply selects content; it does not approve the state write. If the user asks for changes, the agent revises the delta, renders it in full again, and waits for fresh approval. When no user is present to reply (an unattended, headless, or scheduled run), the agent writes no state through MCP or `nauro update-state`; it returns the proposed delta in its final output for later review.
 
