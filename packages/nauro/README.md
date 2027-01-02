@@ -90,6 +90,8 @@ If you need to upgrade a uv install, run `uv tool upgrade nauro` on Python 3.11 
 
 Run these commands from the root of an existing Nauro project to install the optional skills or refresh them after an upgrade. Upgrading `nauro` alone does not update installed skills. If you just ran `nauro adopt --with-skills` with your current version, skip to `nauro status`.
 
+Before running setup or sync, back up your generated `AGENTS.md` if its project text contains a `## Skills` or `# Manual` heading. Regeneration can discard your own notes under those headings.
+
 ```bash
 nauro setup all --with-skills
 nauro status

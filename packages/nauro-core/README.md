@@ -31,7 +31,7 @@ from nauro_core import parse_decision, build_l0, compute_hash
 decision = parse_decision(markdown_content, "042-use-s3.md")
 
 # Build L0 context from pre-loaded files
-context = build_l0(files={"state.md": state, "stack.md": stack}, decisions=[decision])
+context = build_l0(files={"state_current.md": state, "stack.md": stack}, decisions=[decision])
 
 # Check for duplicate decisions
 hash_val = compute_hash(title="Use S3 for storage", rationale="...")
