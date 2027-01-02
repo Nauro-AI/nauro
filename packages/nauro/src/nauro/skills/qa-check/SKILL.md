@@ -49,7 +49,7 @@ Unless the user chose other revisions, compare the committed `HEAD` with its mer
 
 1. Follow the changed code to its callers until you reach one command-line task a user would do. Read the documentation from before the change, the tests and the build files that bear on it.
 2. Pick one primary input where the old and new code could differ. Trace both to say why, and say what the existing tests miss.
-3. Add a nearby control only if you can say what it adds, such as an input that should not change.
+3. Add a nearby control only if you can say what it adds and what it would help rule out. Trace it through each revision too, and do not assume its result will stay the same.
 4. Establish the expected result from something independent of the code under test. Cite its revision, file and location, its scope and exceptions, and what would show that you read it wrong.
 
 Keep these apart, and say which the user supplied and which you found: approved intent, documentation from before the change, tests, your own inference, and signs that the intent itself changed. An updated snapshot, the implementation, or old output cannot establish the expected result alone. If the evidence conflicts or is too thin, ask the one concrete question that would settle it, and do not run the check until it is settled.
@@ -161,7 +161,7 @@ Clean up once, and only if the approval covers it, this run created the scratch 
 Give one compact answer that someone can repeat after the scratch directory is gone:
 
 - the effect on the user, in one or two sentences
-- the expected result of each run, controls included, and its independent source, beside the prediction you wrote
+- for each run, controls included, the required result and its independent source, what you predicted beforehand, and what you observed. If a detail was neither required nor predicted, report it only as an observation.
 - any shareable decision citation, the kind of information omitted and lookup gaps, as given in section 3, never the private values themselves
 - both commit IDs, how identity and configuration were established, and how to make and verify fresh independent copies at a new path
 - every setup, build, test and check command as run on each side, with its working directory and environment
@@ -182,7 +182,7 @@ If a detail is missing and you recorded it, add it. If you did not record it, or
 - **Met on both** covers this task only. It does not clear the branch.
 - **Blocked or unverified** is incomplete, neither a pass nor a failure. Report a packaging or configuration finding from section 5 separately from the run it blocked or changed.
 
-If the prediction was wrong, say so and keep it. A corrected check is a new proposal that needs its own approval.
+If a prediction was wrong, say so and keep it. Judge each input against the requirement for its revision. In an ordinary two-version check, if a control misses its requirement or your prediction, explain whether that casts doubt on the primary result and why. If you cannot tell, withhold the affected verdict. A corrected check is a new proposal that needs its own approval.
 
 ## 7. Optional: use a comparison guide
 
