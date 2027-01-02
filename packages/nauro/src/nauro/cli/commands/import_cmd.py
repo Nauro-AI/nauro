@@ -7,7 +7,6 @@ v1 supports two import sources:
 
 import contextlib
 import enum
-import os
 import re
 import sys
 import unicodedata
@@ -158,26 +157,30 @@ def _memory_bank_brief(memory_bank: Path) -> Path | None:
     return None
 
 
-def _memory_bank_left_out(memory_bank: Path) -> list[str]:
+def _memory_bank_left_out(memory_bank: Path, brief: Path | None) -> list[str]:
     """Return the sorted names of the ``*.md`` files that the import does not read."""
     names = ("activeContext.md", "techContext.md", "decisionLog.md", "progress.md")
-    sources = [_memory_bank_brief(memory_bank), *(memory_bank / name for name in names)]
-    # Path.exists can raise on a file that cannot be reached; os.path.exists does not.
-    read = [path for path in sources if path is not None and os.path.exists(path)]
+    sources = [path for path in (brief, *(memory_bank / name for name in names)) if path]
     left_out: list[str] = []
     for path in memory_bank.glob("*.md"):
         with contextlib.suppress(OSError):
-            if path.is_file() and not any(path.samefile(source) for source in read):
-                left_out.append(path.name)
+            for source in sources:
+                # Any other error passes the file over, as it may be one that the import reads.
+                with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                    if path.samefile(source):
+                        break
+            else:
+                if path.is_file():
+                    left_out.append(path.name)
     return sorted(left_out)
 
 
-def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, int]:
+def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, Any]:
     """Import a Cline/Roo Code Memory Bank directory into the store; returns per-type counts.
     projectBrief and techContext append to project.md and stack.md, decisionLog becomes one
     file per decision, and activeContext plus progress compose into a single ``update_state``.
     """
-    counts: dict[str, int] = {
+    counts: dict[str, Any] = {
         "files_merged": 0,
         "decisions": 0,
         # Set when decisionLog.md had content but no block matched the expected
@@ -186,6 +189,7 @@ def _import_memory_bank(memory_bank: Path, store_path: Path) -> dict[str, int]:
     }
 
     brief = _memory_bank_brief(memory_bank)
+    counts["_left_out"] = _memory_bank_left_out(memory_bank, brief)
     if brief is not None:
         counts["files_merged"] += _merge_memory_bank_file(brief, store_path, PROJECT_MD)
     counts["files_merged"] += _merge_memory_bank_file(
@@ -829,15 +833,6 @@ def _extract_list_items(text: str) -> list[str]:
     return items
 
 
-def _echo_left_out(names: list[str]) -> None:
-    """Print the names of files left out, escaping what the output encoding cannot show."""
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-    if names:
-        typer.echo(f"  {len(names)} .md file(s) not imported:")
-    for name in names:
-        typer.echo(f"    - {name.encode(encoding, 'backslashreplace').decode(encoding)}")
-
-
 def _echo_adr_summary(project_name: str, store_path: Path, counts: dict[str, Any]) -> None:
     """Print the ADR import counts, with the notes under the count they belong to."""
     typer.echo(f"Imported ADRs into {project_name}:")
@@ -912,7 +907,6 @@ def import_cmd(
                 )
                 raise typer.Exit(code=1)
 
-            left_out = _memory_bank_left_out(mb)
             counts = _import_memory_bank(mb, store_path)
 
             typer.echo(f"Imported Memory Bank into {project_name}:")
@@ -926,7 +920,13 @@ def import_cmd(
                     "Re-check the heading format (see 'nauro import --help').",
                     err=True,
                 )
-            _echo_left_out(left_out)
+            if counts["_left_out"]:
+                typer.echo(f"  {len(counts['_left_out'])} .md file(s) not imported:")
+            encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+            for name in counts["_left_out"]:
+                text = name if name.isprintable() else repr(name)[1:-1]
+                text = "".join(c if c.encode(encoding, "ignore") else ascii(c)[1:-1] for c in text)
+                typer.echo(f"    - {text}")
             typer.echo("  Next: run 'nauro sync' to update AGENTS.md in associated repos")
 
             echo_post_commit(
