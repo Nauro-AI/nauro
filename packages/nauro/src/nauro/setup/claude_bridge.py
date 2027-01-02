@@ -16,11 +16,11 @@ the rest verbatim so fenced copies and invalid-UTF-8 bytes survive.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from enum import Enum, auto
 from pathlib import Path
 
 from nauro.constants import CLAUDE_BRIDGE_MARKER, CLAUDE_MD
+from nauro.setup._markdown import unfenced_lines
 from nauro.setup.outcomes import BridgeKind, BridgeOutcome
 from nauro.store.write_safety import find_symlink
 
@@ -50,51 +50,6 @@ class BridgeState(Enum):
 
 
 # ─── Markdown-aware scanning ─────────────────────────────────────────────────
-
-
-def _fence_marker(line: str) -> tuple[str, int, bool] | None:
-    """Classify a code-fence line as ``(char, run_length, closes_only)``, else None.
-    A fence is a run of 3+ backticks or tildes indented at most 3 spaces; ``closes_only`` is True
-    when only whitespace follows the run; a backtick in the info string voids backtick fences only.
-    """
-    indent = len(line) - len(line.lstrip(" "))
-    if indent > 3:
-        return None
-    rest = line[indent:]
-    for char in ("`", "~"):
-        if rest.startswith(char * 3):
-            run = len(rest) - len(rest.lstrip(char))
-            info = rest[run:]
-            if char == "`" and "`" in info:
-                return None
-            return char, run, info.strip() == ""
-    return None
-
-
-def _active_lines(lines: list[str]) -> Iterator[tuple[int, str]]:
-    """Yield ``(index, line)`` for the lines that sit outside fenced code blocks.
-    A fence is closed only by the same delimiter character with a run at least as long
-    as the opener.
-    """
-    in_fence = False
-    fence_char = ""
-    fence_len = 0
-    for index, line in enumerate(lines):
-        marker = _fence_marker(line)
-        if in_fence:
-            if (
-                marker is not None
-                and marker[0] == fence_char
-                and marker[1] >= fence_len
-                and marker[2]
-            ):
-                in_fence = False
-            continue
-        if marker is not None:
-            in_fence = True
-            fence_char, fence_len = marker[0], marker[1]
-            continue
-        yield index, line
 
 
 def _strip_inline_code(line: str) -> str:
@@ -148,7 +103,7 @@ def _strip_bom(text: str) -> str:
 
 def _is_owned(content: str) -> bool:
     """True iff the exact ownership marker line appears at top level."""
-    return any(line == BRIDGE_MARKER_LINE for _, line in _active_lines(content.splitlines()))
+    return any(line == BRIDGE_MARKER_LINE for _, line in unfenced_lines(content.splitlines()))
 
 
 def _has_live_import(content: str) -> bool:
@@ -158,7 +113,7 @@ def _has_live_import(content: str) -> bool:
     """
     return any(
         BRIDGE_IMPORT in _strip_inline_code(line).split()
-        for _, line in _active_lines(content.splitlines())
+        for _, line in unfenced_lines(content.splitlines())
     )
 
 
@@ -264,7 +219,7 @@ def _strip_bridge_region(content: str) -> str:
     segments = content.splitlines(keepends=True)
     bodies = [_body(s) for s in segments]
     marker_idx = next(
-        (index for index, line in _active_lines(bodies) if line == BRIDGE_MARKER_LINE), None
+        (index for index, line in unfenced_lines(bodies) if line == BRIDGE_MARKER_LINE), None
     )
     if marker_idx is None:
         # Caller verified ownership; defensively leave the file untouched.
