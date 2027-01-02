@@ -190,6 +190,68 @@ def test_import_directory_without_project_brief_cli(tmp_path: Path, monkeypatch)
     assert "projectBrief.md" in result.output
 
 
+def _store_files(store: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(store)): p.read_bytes() for p in store.rglob("*") if p.is_file()}
+
+
+def test_import_refuses_a_folder_with_none_of_the_files_it_reads(
+    myproj_store: Path, tmp_path: Path
+):
+    bank = tmp_path / "memory-bank"
+    bank.mkdir()
+    for name in ("productContext.md", "systemPatterns.md", "README.md"):
+        (bank / name).write_text("# Notes\n\nSomething.\n")
+    # A folder with the name of a file that is read is not that file.
+    (bank / "progress.md").mkdir()
+    before = _store_files(myproj_store)
+
+    result = runner.invoke(app, ["import", "--memory-bank", "memory-bank"])
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "Error: 'memory-bank' has no projectBrief.md (or projectbrief.md), activeContext.md, "
+        "techContext.md, decisionLog.md or progress.md. Not a valid Memory Bank directory.\n"
+    )
+    assert _store_files(myproj_store) == before
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "merged", "decisions"),
+    [
+        ("activeContext.md", "# Active Context\n\nMoving search to PostgreSQL.\n", 1, 0),
+        ("techContext.md", "# Tech Context\n\nMoving search to PostgreSQL.\n", 1, 0),
+        ("decisionLog.md", "## Decision: Search\n\nMoving search to PostgreSQL.\n", 0, 1),
+        ("progress.md", "# Progress\n\n- [x] Moving search to PostgreSQL.\n", 1, 0),
+    ],
+)
+def test_import_accepts_a_folder_with_one_of_the_files_it_reads(
+    myproj_store: Path, tmp_path: Path, name: str, text: str, merged: int, decisions: int
+):
+    bank = tmp_path / "memory-bank"
+    bank.mkdir()
+    (bank / name).write_text(text)
+
+    result = runner.invoke(app, ["import", "--memory-bank", "memory-bank"])
+
+    assert result.exit_code == 0, result.output
+    assert f"  {merged} file(s) merged\n  {decisions} decision(s) imported\n" in result.output
+    stored = [p.read_text(encoding="utf-8") for p in myproj_store.rglob("*.md")]
+    assert any("Moving search to PostgreSQL." in body for body in stored)
+
+
+def test_import_with_a_brief_prints_what_it_did_before(myproj_store: Path, full_memory_bank: Path):
+    result = runner.invoke(app, ["import", "--memory-bank", str(full_memory_bank)])
+
+    assert result.exit_code == 0
+    assert result.output == (
+        "Imported Memory Bank into myproj:\n"
+        f"  Store: {myproj_store}\n"
+        "  4 file(s) merged\n"
+        "  2 decision(s) imported\n"
+        "  Next: run 'nauro sync' to update AGENTS.md in associated repos\n"
+    )
+
+
 # --- CLI integration ---
 
 
