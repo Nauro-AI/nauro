@@ -1044,7 +1044,7 @@ def test_import_adr_names_files_left_out_by_name(scaffolded_store: Path, tmp_pat
     adr_dir = tmp_path / "named_adrs"
     adr_dir.mkdir()
     _write_adr(adr_dir / "0001-use-postgres.md")
-    _write_adr(adr_dir / "adr-0002-use-kafka.md")
+    _write_adr(adr_dir / "adr_0002_use_kafka.md")
     _write_adr(adr_dir / "20240115-use-redis.md")
     (adr_dir / "README.md").write_text("# README\n", encoding="utf-8")
     (adr_dir / "template.md").write_text("# Template\n", encoding="utf-8")
@@ -1057,8 +1057,37 @@ def test_import_adr_names_files_left_out_by_name(scaffolded_store: Path, tmp_pat
     assert counts["_ignored_files"] == [
         "20240115-use-redis.md",
         "README.md",
-        "adr-0002-use-kafka.md",
+        "adr_0002_use_kafka.md",
         "template.md",
+    ]
+
+
+def test_import_adr_prefixed_names_in_number_order(scaffolded_store: Path, tmp_path: Path):
+    adr_dir = tmp_path / "prefixed_adrs"
+    adr_dir.mkdir()
+    names = ["0001-d.md", "adr-002-a.md", "0003-c.md", "ADR-0004-b.md", "ADR-005.md"]
+    for number, name in enumerate(names, start=1):
+        (adr_dir / name).write_text(
+            f"# Choice {number}\n\n## Decision\n\nOption {number}.\n", encoding="utf-8"
+        )
+    left_out = [
+        "0001.md",
+        "README.md",
+        "adr-20240115-a.md",
+        "adr-template.md",
+        "adr001-a.md",
+        "adr_001_a.md",
+    ]
+    for name in left_out:
+        _write_adr(adr_dir / name)
+
+    counts = _import_adrs(adr_dir, scaffolded_store)
+
+    assert counts["imported"] == 5
+    assert counts["_ignored_files"] == left_out
+    decisions = sorted((scaffolded_store / "decisions").glob("*.md"))[1:]
+    assert [path.stem.split("-", 1)[1] for path in decisions] == [
+        f"choice-{number}" for number in range(1, 6)
     ]
 
 
@@ -1069,7 +1098,7 @@ def test_import_cli_lists_adr_files_left_out_by_name(tmp_path: Path, monkeypatch
     adr_dir = tmp_path / "adrs"
     adr_dir.mkdir()
     _write_adr(adr_dir / "0001-use-postgres.md")
-    _write_adr(adr_dir / "adr-0002-use-kafka.md")
+    _write_adr(adr_dir / "adr_0002_use_kafka.md")
     _write_adr(adr_dir / "20240115-use-redis.md")
     (adr_dir / "README.md").write_text("# README\n", encoding="utf-8")
     (adr_dir / "template.md").write_text("# Template\n", encoding="utf-8")
@@ -1080,11 +1109,11 @@ def test_import_cli_lists_adr_files_left_out_by_name(tmp_path: Path, monkeypatch
     assert "1 ADR(s) imported" in result.output
     assert "0 ADR(s) skipped" in result.output
     assert (
-        "  4 .md file(s) not imported: ADR files must be named '<NNN>-title.md' "
-        "(e.g. 0001-use-postgres.md)\n"
+        "  4 .md file(s) not imported: ADR files have names like "
+        "0001-use-postgres.md, adr-0001-use-postgres.md or ADR-001.md\n"
         "    - 20240115-use-redis.md\n"
         "    - README.md\n"
-        "    - adr-0002-use-kafka.md\n"
+        "    - adr_0002_use_kafka.md\n"
         "    - template.md\n"
     ) in result.output
 
@@ -1563,7 +1592,10 @@ def test_import_adr_no_matching_files_warns(tmp_path: Path, monkeypatch):
     assert result.exit_code == 0
     assert "0 ADR(s) imported" in result.output
     assert "Warning" in result.output
-    assert "<NNN>-title.md" in result.output
+    assert (
+        "Warning: no ADRs imported. ADR files have names like 0001-use-postgres.md, "
+        "adr-0001-use-postgres.md or ADR-001.md; other .md files are ignored."
+    ) in result.output
 
 
 # ===========================================================================

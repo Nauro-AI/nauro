@@ -368,14 +368,14 @@ def _adr_title_skip_reason(title: str) -> str | None:
 
 
 def _list_adr_files(adr_dir: Path) -> tuple[list[tuple[int, Path]], list[str]]:
-    """Split ``*.md`` into ADR files (``NNN-``/``NNNN-``, sorted by number) and other names."""
-    adr_pattern = re.compile(r"^(\d{3,4})-.+\.md$")
+    """Split ``*.md`` into ADR files (``NNN-``/``NNNN-``, optional ``adr-``, by number) and other names."""
+    adr_pattern = re.compile(r"^(?:(?i:adr-)(\d{3,4})(?:-.+)?|(\d{3,4})-.+)\.md$")
     adr_files: list[tuple[int, Path]] = []
     ignored_files: list[str] = []
     for md_file in adr_dir.glob("*.md"):
         m = adr_pattern.match(md_file.name)
         if m:
-            adr_files.append((int(m.group(1)), md_file))
+            adr_files.append((int(m.group(1) or m.group(2)), md_file))
         else:
             # Not imported and not counted as skipped; the CLI lists them by name
             ignored_files.append(md_file.name)
@@ -883,8 +883,8 @@ def _echo_adr_summary(project_name: str, store_path: Path, counts: dict[str, Any
     ignored_files = counts.get("_ignored_files", [])
     if ignored_files:
         typer.echo(
-            f"  {len(ignored_files)} .md file(s) not imported: ADR files must be named "
-            "'<NNN>-title.md' (e.g. 0001-use-postgres.md)"
+            f"  {len(ignored_files)} .md file(s) not imported: ADR files have names like "
+            "0001-use-postgres.md, adr-0001-use-postgres.md or ADR-001.md"
         )
         for name in ignored_files:
             typer.echo(f"    - {name}")
@@ -901,7 +901,8 @@ _Opt_memory_bank = typer.Option(
 _Opt_adr = typer.Option(
     None,
     "--adr",
-    help="Path to an Architecture Decision Records directory (files named '<NNN>-title.md').",
+    help="Path to an Architecture Decision Records directory (files with names like "
+    "0001-use-postgres.md, adr-0001-use-postgres.md or ADR-001.md).",
 )
 
 
@@ -974,8 +975,8 @@ def import_cmd(
             _echo_adr_summary(project_name, store_path, adr_counts)
             if adr_counts["imported"] == 0 and adr_counts["skipped"] == 0:
                 typer.echo(
-                    "  Warning: no ADRs imported. Files must be named '<NNN>-title.md' "
-                    "(e.g. 0001-use-postgres.md); other .md files are ignored.",
+                    "  Warning: no ADRs imported. ADR files have names like 0001-use-postgres.md, "
+                    "adr-0001-use-postgres.md or ADR-001.md; other .md files are ignored.",
                     err=True,
                 )
             typer.echo("  Next: run 'nauro sync' to update AGENTS.md in associated repos")
