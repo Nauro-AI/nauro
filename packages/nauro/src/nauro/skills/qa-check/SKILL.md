@@ -84,6 +84,12 @@ If the plan excludes a required dependency or input, correct it without weakenin
 
 If the environment could explain a likely warning or test failure, say what you now predict for that run and why. Keep any earlier prediction visible. The requirement stays the same. Still report the actual output.
 
+For an ordinary two-version check outside sections 7 to 9, start the plan with a summary of at most 130 words, including its heading. If a stop rule applies, follow it instead. Name the versions, the user task and why it matters. Separate what should happen and why from what you predict on each side. Mention any limit that could change how the user interprets the result.
+
+Summarize what would run, skipped tests, important reads outside the copies and scratch directory, writes, network use and whose access the commands inherit. Explain that the approval, given or requested, covers every step and confirms trust in both versions, including everything the commands start.
+
+Check the summary against the full plan. Keep every detail below. If approval is still needed, ask for it only in the closing lines below. The summary never replaces them.
+
 Then show one plan with:
 
 - both full commit IDs, and how each separate copy is made
