@@ -28,20 +28,26 @@ The project store lives at `~/.nauro/projects/<project-id>/` — **not** inside 
 ```
 ~/.nauro/
   registry.json                  # id-keyed entries: name, mode, repo paths
+  config.json                    # user config and credentials
   projects/
     <project-id>/
       project.md                 # stable: goals, non-goals, users, constraints
       state_current.md           # volatile: current sprint, blockers, recent completions
       state_history.md           # append-only history of completed work
       stack.md                   # tech choices with rationale and rejected alternatives
-      open-questions.md          # append-only unresolved threads
+      open-questions.md          # open and resolved questions, plus pointers to briefs
       decisions/
-        001-title.md             # one file per decision, sequential, immutable
+        001-title.md             # one sequentially numbered file per decision; updates append, a supersede changes its status
       snapshots/
         v001.json                # canonical store files at a point in time
+      context/
+        <slug>.md                # immutable briefs shared between sessions
+      journal/
+        events.jsonl             # provenance of writes
+      .replica/                  # replica files Nauro manages, only for projects on generation authority
 ```
 
-All files are freeform markdown. No database. No JSON for content — JSON only for `registry.json` and snapshots.
+The content people write is freeform markdown. No database. JSON holds only Nauro's own records: `registry.json`, `config.json`, snapshots, the journal, `.decision-hashes.json`, `.sync-state.json` (synced projects) and replica control files.
 
 ## Cross-package architecture
 
@@ -103,19 +109,19 @@ The 10 read/write MCP tools are also mirrored as CLI commands — `nauro check-d
 `nauro_core.mcp_tools` holds 11 shared specs (`ALL_TOOLS`: 8 read, 3 write). `HOSTED_TOOLS` adds `update_stack`, `share_context` and `create_project` for the hosted HTTP server (14). The local stdio server registers 12: the shared tools minus `list_projects`, plus `update_stack` and `share_context`, which write only through an attached generation replica. `list_projects` and `create_project` are hosted-only; local installs auto-resolve to the single project store.
 
 Read:
-- `get_context(project, level)` — L0 concise summary, L1 working set, L2 full dump
-- `get_raw_file(project, path)` — raw content of any store file
-- `list_decisions(project, limit, include_superseded)` — browse decision history
-- `get_decision(project, number)` — full content of a specific decision
-- `diff_since_last_session(project, days)` — what changed since last session
-- `search_decisions(project, query, limit)` — keyword search across decisions
+- `get_context(project_id, level)` - L0 concise summary, L1 working set, L2 full dump
+- `get_raw_file(project_id, path)` - raw content of a store file; on a generation replica, only the installed generation's markdown files
+- `list_decisions(project_id, limit, include_superseded)` - browse decision history
+- `get_decision(project_id, number)` - full content of a specific decision
+- `diff_since_last_session(project_id, days)` - what changed since last session
+- `search_decisions(project_id, query, limit)` - keyword search across decisions
 - `check_decision(proposed_approach)`: surface related decisions without writing
 - `list_projects()` — list user's projects (hosted-only)
 
 Write:
-- `propose_decision(project, title, rationale, ...)` — record a decision (single-call commit on Tier 1 clean)
-- `flag_question(project, question, context)` — flag an open question
-- `update_state(project, delta)` — report what was completed
+- `propose_decision(project_id, title, rationale, ...)` - record a decision. Local or legacy project: commits in one call once validation passes. Generation authority: the call only prepares a draft; after approval, a separate submit commits it (CLI: `--request-mode submit --operation-id ID --payload-digest DIGEST`)
+- `flag_question(project_id, question, context)` - flag an open question
+- `update_state(project_id, delta)` - report what was completed
 - `share_context(slug, content, pointer_kind, summary, ...)` — publish an immutable brief and discovery pointer on a generation replica
 - `update_stack(content, expected_revision, ...)` — replace the stack document on a generation replica; an omitted revision uses the installed replica revision
 - `create_project(name, operation_id)` — create an empty hosted project (hosted-only)
@@ -155,7 +161,7 @@ Nauro holds a high code bar. These apply to every change and are enforced in rev
 - Modules organize code accurately: shared pure logic lives in its own module (see `store/resolution.py`, `cli/_codex_hooks.py`), never as private helpers imported across command modules.
 - Errors are typed; no sentinel strings for control flow.
 - A multi-round fix cycle owes a design-coherent end state before merge: the result must read as designed, not patched.
-- Code prose has a budget: 3 lines for a function or method docstring, 5 for a class, 15 for a module, and the module docstring is the only place in code a design note belongs. Code carries no history: no dates, PR or issue references, prior breakages, rejected alternatives, or audit findings; that material belongs in the commit message, the PR body, and the decision store. A comment exists only where the code cannot say it, and a docstring longer than its function body is a restructure signal, so split, name, or type the function instead. `scripts/check_docstring_budget.py` enforces this in CI against `scripts/docstring_budget_baseline.txt`, a checked-in list of pre-existing overruns that may only shrink. Ruff rules listed as ratcheted in the root `pyproject.toml` are gated the same way by `scripts/check_ruff_budget.py` against `scripts/ruff_budget_baseline.jsonl`; regenerate it with `--write-baseline` only when a count drops.
+- Code prose has a budget: 3 lines for a function or method docstring, 5 for a class, 15 for a module, and the module docstring is the only place in code a design note belongs. Code carries no history: no dates, PR or issue references, prior breakages, rejected alternatives, or audit findings; that material belongs in the commit message, the PR body, and the decision store. A comment exists only where the code cannot say it, and a docstring longer than its function body is a restructure signal, so split, name, or type the function instead. `scripts/check_docstring_budget.py` enforces this in CI against `scripts/docstring_budget_baseline.txt`, which is empty, so every docstring must fit. Ruff rules listed as ratcheted in the root `pyproject.toml` are gated the same way by `scripts/check_ruff_budget.py` against `scripts/ruff_budget_baseline.jsonl`; regenerate it with `--write-baseline` only when a count drops.
 
 ## Conventions
 
@@ -179,6 +185,8 @@ packages/nauro/
       commands/            # one module per command
       generation_reads.py  # route reads and sync through an installed generation replica
       generation_writes.py # typed generation writes through the standard CLI commands
+    graph/                 # decision graph HTML rendering
+    guide/                 # agent guide shipped with the CLI; `nauro --help` prints its path
     mcp/
       stdio_server.py      # stdio MCP server (FastMCP)
       tools.py             # canonical transport-agnostic tool adapters
@@ -202,7 +210,7 @@ packages/nauro/
       scaffolds.py         # nauro init template strings
       agents_md.py         # AGENTS.md generation
   tests/
-    fixtures/              # pre-scaffolded stores
+    fixtures/              # sample ADR, hosted tool schemas, transport test servers
 
 packages/nauro-core/
   src/nauro_core/
@@ -210,6 +218,8 @@ packages/nauro-core/
     constants.py           # shared constants
     context.py             # context assembly
     decision_model.py      # Decision model + parse/format + protocol regexes
+    mcp_tools.py           # shared MCP tool specs
+    operations/            # Store protocol and shared tool logic
     parsing.py             # markdown/decision parsing
     validation.py          # structural validation
   tests/
