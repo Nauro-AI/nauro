@@ -94,7 +94,7 @@ Docs are the rationale source. The agent reads the first match found per categor
   Member entries are usually globs (`packages/*`, `crates/*`). Expand each glob and read every matched directory's manifest of the same ecosystem. Otherwise stop at the root match. The root manifest of a workspace is often a thin shim with no real dependencies; member manifests carry the actual stack.
 - **Top-level docs**: `CONTRIBUTING.md`, `ARCHITECTURE.md`, `DESIGN.md`, `CLAUDE.md`, `AGENTS.md`
 - **ADR directory**: `docs/adr/`, `docs/decisions/`, `architecture/decisions/`, `adr/` — every `.md` except templates and index files (`0000-template.md`, `README.md`)
-- **Memory Bank**: `.context/`, `memory-bank/`, `cline_docs/` — `projectBrief.md`, `activeContext.md`, `techContext.md`, `decisionLog.md`, `progress.md`
+- **Memory Bank**: `.context/`, `memory-bank/`, `cline_docs/` — each of these that exists: `projectBrief.md` (or `projectbrief.md`), `productContext.md`, `systemPatterns.md`, `activeContext.md`, `techContext.md`, `decisionLog.md`, `progress.md`
 
 ### Step 3b — Chat-surface paste branch
 
