@@ -174,6 +174,14 @@ def _memory_bank_brief(memory_bank: Path) -> Path | None:
     return None
 
 
+def _is_memory_bank(memory_bank: Path) -> bool:
+    """Return whether the folder has at least one of the files that the import reads."""
+    return _memory_bank_brief(memory_bank) is not None or any(
+        (memory_bank / name).is_file()
+        for name in ("activeContext.md", "techContext.md", "decisionLog.md", "progress.md")
+    )
+
+
 def _memory_bank_files(memory_bank: Path) -> _FileIds:
     """Return the ``*.md`` files in the folder, passing over what cannot be looked at."""
     files: _FileIds = {}
@@ -932,9 +940,10 @@ def import_cmd(
             if not mb.is_dir():
                 typer.echo(f"Error: '{memory_bank}' is not a directory.", err=True)
                 raise typer.Exit(code=1)
-            if _memory_bank_brief(mb) is None:
+            if not _is_memory_bank(mb):
                 typer.echo(
-                    f"Error: '{memory_bank}' does not contain projectBrief.md. "
+                    f"Error: '{memory_bank}' has no projectBrief.md (or projectbrief.md), "
+                    "activeContext.md, techContext.md, decisionLog.md or progress.md. "
                     "Not a valid Memory Bank directory.",
                     err=True,
                 )
